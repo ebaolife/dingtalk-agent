@@ -137,6 +137,27 @@ func (s *Syncer) SyncNow() (*State, error) {
 	return &st, err
 }
 
+// SwitchAccount points the syncer at another local DingTalk account and
+// syncs it. The current account is kept when the new one cannot be decrypted.
+func (s *Syncer) SwitchAccount(dir string) (*State, error) {
+	// Validate first, so a rejected account leaves the sync state untouched.
+	uid, err := config.AccountUID(dir, decrypt.CheckKey)
+	if err != nil {
+		return nil, err
+	}
+	if !s.Begin("switch_account") {
+		return nil, ErrBusy
+	}
+	err = s.cfg.SetAccount(filepath.Clean(dir), uid)
+	if err == nil {
+		slog.Info("switched DingTalk account", "dir", filepath.Base(dir), "uid", uid)
+		err = s.run()
+	}
+	s.Finish(err, "")
+	st := s.State()
+	return &st, err
+}
+
 // RunReserved performs a sync when the caller already called Begin.
 func (s *Syncer) RunReserved() error {
 	err := s.run()
@@ -165,6 +186,9 @@ func (s *Syncer) run() error {
 	snap, err := s.store.Snapshot()
 	if err != nil {
 		return err
+	}
+	if err := s.cfg.RememberAccountName(s.cfg.DingTalkDir(), snap.MyName()); err != nil {
+		slog.Warn("remember account name", "err", err)
 	}
 	latest := snap.LatestMessageTime()
 	latestStr := store.FormatTS(latest)

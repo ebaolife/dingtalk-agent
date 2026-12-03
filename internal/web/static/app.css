@@ -90,6 +90,15 @@ svg { display: block; }
 .rail-icon svg { width: 21px; height: 21px; }
 .rail-badge { position: absolute; top: 3px; right: 9px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 10px; font-style: normal; line-height: 16px; text-align: center; }
 .rail-spacer { flex: 1; }
+/* Short windows: tighten the rail, and let it scroll rather than clip. */
+.rail { overflow-y: auto; scrollbar-width: none; }
+.rail::-webkit-scrollbar { display: none; }
+@media (max-height: 860px) {
+  .rail { padding-top: 10px; }
+  .rail-avatar { margin-bottom: 8px; }
+  .rail-item { padding: 4px 0 3px; gap: 1px; }
+  .rail-icon { height: 26px; }
+}
 .rail-sync.spinning .rail-icon svg { animation: spin 1s linear infinite; }
 .rail-sync.error { color: var(--danger); }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -646,3 +655,22 @@ details.weekly[open] .weekly-chev { transform: rotate(90deg); }
 .rep-field { padding: 10px 0; border-top: 1px solid var(--divider); }
 .rep-k { font-size: 12px; font-weight: 600; color: var(--primary); margin-bottom: 4px; }
 .rep-v { font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+
+/* ---------------------------------------------------------------- accounts */
+.acct-list { display: flex; flex-direction: column; gap: 8px; }
+.acct { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--divider); }
+.acct.active { border-color: var(--primary); background: var(--primary-weak); }
+.acct-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.acct-main b { font-size: 14px; font-weight: 600; }
+.acct-main span { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct .btn { flex: none; }
+.acct-note { font-size: 12px; margin-top: 10px; }
+
+/* ---------------------------------------------------------------- notices */
+.nt-search { width: 200px; }
+.nt-note { font-size: 12px; margin: -8px 0 14px; }
+.nt-card { padding: 16px 18px; margin-bottom: 12px; }
+.nt-card h2 { font-size: 15px; font-weight: 600; line-height: 1.5; }
+.nt-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--text-3); }
+.nt-meta .btn { margin-left: auto; }
+.nt-body { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider); font-size: 13px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }

@@ -36,8 +36,9 @@ func TestParseWorkCard(t *testing.T) {
 			isCard: true,
 		},
 		{
-			name:   "notice with body",
-			ext:    map[string]any{"h_tl": "公告", "b_tl": "关于财务封账的通知", "b_content": "封账时间：12月15日"},
+			name: "notice with body",
+			ext: map[string]any{"h_tl": "公告", "b_tl": "关于财务封账的通知", "b_content": "封账时间：12月15日",
+				"author": "航天壹进制", "b_file_count": "2"},
 			want:   "【公告】关于财务封账的通知\n封账时间：12月15日",
 			isCard: true,
 		},
@@ -83,5 +84,18 @@ func TestReportAuthorKind(t *testing.T) {
 		if a != tc.author || k != tc.kind {
 			t.Errorf("reportAuthorKind(%q) = %q, %q; want %q, %q", tc.title, a, k, tc.author, tc.kind)
 		}
+	}
+}
+
+func TestNoticeFromMessage(t *testing.T) {
+	card := parseWorkCard(cardContent(t, map[string]any{"h_tl": "公告", "b_tl": "封账通知",
+		"b_content": "12月15日封账", "author": "财务部", "b_file_count": "2"}))
+	n, ok := NoticeFromMessage(&Message{ID: 7, CID: "c", CreatedAtStr: "2026-12-01 09:00:00", Card: card})
+	if !ok || n.Title != "封账通知" || n.Author != "财务部" || n.Files != 2 || n.Body != "12月15日封账" || n.MsgID != 7 {
+		t.Errorf("notice = %+v, %v", n, ok)
+	}
+	report := parseWorkCard(cardContent(t, map[string]any{"h_tl": "日志", "b_tl": "王斌的日报"}))
+	if _, ok := NoticeFromMessage(&Message{Card: report}); ok {
+		t.Error("a 日志 card is not a notice")
 	}
 }

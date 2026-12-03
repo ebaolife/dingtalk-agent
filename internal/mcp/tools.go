@@ -225,6 +225,23 @@ func (s *Server) buildTools() []Tool {
 			},
 		},
 		{
+			Name: "dingtalk_announcements", Title: "公告", ReadOnly: true,
+			Description: "读取公司/组织发布的钉钉公告（标题、发布单位、时间、正文摘要、附件数）。" +
+				"不传日期时默认最近 30 天；可按关键字过滤。用于了解制度通知、截止时间、放假安排等。",
+			Schema: obj(periodProps(map[string]any{
+				"keyword": prop("string", "标题或正文包含的关键字（可选）"),
+				"limit":   prop("integer", "最多返回几条，默认 30"),
+			})),
+			Run: func(ctx context.Context, x map[string]any) (string, error) {
+				res, err := a.Notices(str(x, "date"), str(x, "from"), str(x, "to"), str(x, "keyword"),
+					num(x, "limit", 30), boolean(x, "refresh", true))
+				if err != nil {
+					return "", err
+				}
+				return analysis.FormatNotices(res.Period, res.Notices, 800), nil
+			},
+		},
+		{
 			Name: "dingtalk_work_reports", Title: "工作日志", ReadOnly: true,
 			Description: "读取我收到的钉钉「日志」（下属/同事提交给我的日报、周报等），含每一项填写内容。" +
 				"不传日期时默认最近 7 天；可按提交人姓名过滤。适合汇总团队进展、查看某人最近在做什么。",

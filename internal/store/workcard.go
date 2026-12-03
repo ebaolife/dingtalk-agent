@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/qqshow/dingtalk-agent/internal/sqlitex"
@@ -14,6 +15,8 @@ type WorkCard struct {
 	Title  string      `json:"title"` // e.g. 王斌的日报
 	Body   string      `json:"body,omitempty"`
 	Fields []CardField `json:"fields,omitempty"` // form fields of a report
+	Author string      `json:"author,omitempty"` // publisher of a 公告
+	Files  int         `json:"files,omitempty"`  // attachment count of a 公告
 }
 
 // CardField is one question/answer pair of a report form.
@@ -22,18 +25,23 @@ type CardField struct {
 	Value string `json:"value"`
 }
 
-// AppReport is the card header of 日志 (daily/weekly report) cards.
-const AppReport = "日志"
+// Card headers of the apps we read.
+const (
+	AppReport = "日志" // daily/weekly reports
+	AppNotice = "公告" // company announcements
+)
 
 // parseWorkCard decodes the card in a message's first attachment, or returns
 // nil when the attachment has no card fields (a voice note).
 func parseWorkCard(content map[string]any) *WorkCard {
 	ext := firstAttachmentExt(content)
 	c := &WorkCard{
-		App:   strings.TrimSpace(sqlitex.Str(ext["h_tl"])),
-		Title: strings.TrimSpace(sqlitex.Str(ext["b_tl"])),
-		Body:  normalizeNewlines(sqlitex.Str(ext["b_content"])),
+		App:    strings.TrimSpace(sqlitex.Str(ext["h_tl"])),
+		Title:  strings.TrimSpace(sqlitex.Str(ext["b_tl"])),
+		Body:   normalizeNewlines(sqlitex.Str(ext["b_content"])),
+		Author: strings.TrimSpace(sqlitex.Str(ext["author"])),
 	}
+	c.Files, _ = strconv.Atoi(sqlitex.Str(ext["b_file_count"]))
 	if c.App == "" && c.Title == "" {
 		return nil
 	}

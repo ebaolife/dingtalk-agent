@@ -33,17 +33,19 @@ type Config struct {
 	aiChanged       bool   // AI settings were changed at runtime → persist them
 	autoUpdate      bool   // check GitHub for new releases
 	updateChanged   bool
+	accountNames    map[string]string // account dir name → user name, for the account picker
 }
 
 // persisted is the on-disk shape of data/config.json.
 type persisted struct {
-	UID                 string    `json:"uid,omitempty"`
-	DingTalkDir         string    `json:"dingtalk_dir,omitempty"`
-	Host                string    `json:"host,omitempty"`
-	Port                int       `json:"port,omitempty"`
-	SyncIntervalMinutes *int      `json:"sync_interval_minutes,omitempty"`
-	AI                  *AIConfig `json:"ai,omitempty"`
-	AutoUpdateCheck     *bool     `json:"auto_update_check,omitempty"`
+	UID                 string            `json:"uid,omitempty"`
+	DingTalkDir         string            `json:"dingtalk_dir,omitempty"`
+	Host                string            `json:"host,omitempty"`
+	Port                int               `json:"port,omitempty"`
+	SyncIntervalMinutes *int              `json:"sync_interval_minutes,omitempty"`
+	AI                  *AIConfig         `json:"ai,omitempty"`
+	AutoUpdateCheck     *bool             `json:"auto_update_check,omitempty"`
+	AccountNames        map[string]string `json:"account_names,omitempty"`
 }
 
 // AIConfig configures the built-in AI assistant (any OpenAI-compatible API).
@@ -155,6 +157,63 @@ func (c *Config) SetAutoUpdateCheck(on bool) error {
 	return c.save()
 }
 
+// AccountName is the user name last seen for an account directory.
+func (c *Config) AccountName(dir string) string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.accountNames[filepath.Base(filepath.Clean(dir))]
+}
+
+// RememberAccountName records the user name of an account directory so the
+// account picker can show it; it only writes config.json when it changed.
+func (c *Config) RememberAccountName(dir, name string) error {
+	key := filepath.Base(filepath.Clean(dir))
+	c.mu.Lock()
+	if name == "" || c.accountNames[key] == name {
+		c.mu.Unlock()
+		return nil
+	}
+	names := make(map[string]string, len(c.accountNames)+1)
+	for k, v := range c.accountNames {
+		names[k] = v
+	}
+	names[key] = name
+	c.accountNames = names
+	c.mu.Unlock()
+	return c.save()
+}
+
+// SelectAccount switches to another local DingTalk account, keeping the
+// current one when AccountUID rejects dir.
+func (c *Config) SelectAccount(dir string, check KeyChecker) error {
+	uid, err := AccountUID(dir, check)
+	if err != nil {
+		return err
+	}
+	return c.SetAccount(filepath.Clean(dir), uid)
+}
+
+// AccountUID checks that dir is a local DingTalk account DiscoverAccounts
+// finds and returns the UID that decrypts it.
+func AccountUID(dir string, check KeyChecker) (string, error) {
+	dir = filepath.Clean(dir)
+	found := false
+	for _, a := range DiscoverAccounts() {
+		if filepath.Clean(a.Dir) == dir {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("没有找到钉钉账号目录 %s", filepath.Base(dir))
+	}
+	uid := findUID(dir, check)
+	if uid == "" {
+		return "", fmt.Errorf("无法解密账号 %s：请先在钉钉客户端登录一次该账号", filepath.Base(dir))
+	}
+	return uid, nil
+}
+
 // SetAccount updates the active account and persists it to config.json.
 func (c *Config) SetAccount(dir, uid string) error {
 	c.mu.Lock()
@@ -216,6 +275,7 @@ func Load(o Overrides) (*Config, error) {
 		}
 	}
 	c.uid, c.dingTalkDir = p.UID, p.DingTalkDir
+	c.accountNames = p.AccountNames
 	if p.Host != "" {
 		c.Host = p.Host
 	}
@@ -259,7 +319,7 @@ func Load(o Overrides) (*Config, error) {
 
 func (c *Config) save() error {
 	c.mu.RLock()
-	p := persisted{UID: c.uid, DingTalkDir: c.dingTalkDir}
+	p := persisted{UID: c.uid, DingTalkDir: c.dingTalkDir, AccountNames: c.accountNames}
 	changed, minutes := c.intervalChanged, int(c.SyncInterval/time.Minute)
 	aiChanged, ai := c.aiChanged, c.ai
 	updChanged, upd := c.updateChanged, c.autoUpdate
@@ -374,6 +434,21 @@ func AccountVersion(dirName string) string {
 		return "v3"
 	case strings.HasSuffix(n, "_v2"):
 		return "v2"
+	}
+	return ""
+}
+
+// findUID returns the UID that decrypts dir: the V2 directory name, then
+// candidates from the client logs. It returns "" when none works.
+func findUID(dir string, check KeyChecker) string {
+	cands := UIDCandidates(filepath.Dir(dir))
+	if id := dirUID(dir); id != "" {
+		cands = append([]string{id}, cands...) // V2 dirs are named after the UID
+	}
+	for _, cand := range cands {
+		if check(dir, cand) {
+			return cand
+		}
 	}
 	return ""
 }
@@ -498,16 +573,11 @@ func (c *Config) ResolveAccount(check KeyChecker) error {
 	if uid != "" {
 		slog.Warn("configured UID does not decrypt the database, searching logs", "uid", uid)
 	}
+	if cand := findUID(dir, check); cand != "" {
+		slog.Info("resolved real DingTalk UID from client logs", "uid", cand)
+		return c.SetAccount(dir, cand)
+	}
 	cands := UIDCandidates(filepath.Dir(dir))
-	if id := dirUID(dir); id != "" {
-		cands = append([]string{id}, cands...) // V2 dirs are named after the UID
-	}
-	for _, cand := range cands {
-		if check(dir, cand) {
-			slog.Info("resolved real DingTalk UID from client logs", "uid", cand)
-			return c.SetAccount(dir, cand)
-		}
-	}
 	return fmt.Errorf("cannot determine the real DingTalk UID for %s (tried %d candidates from logs); "+
 		"set it with -uid <number> or \"uid\" in data/config.json", dir, len(cands))
 }

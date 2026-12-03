@@ -124,6 +124,33 @@ func (a *App) WorkReports(date, from, to, author string, limit int, refresh bool
 	return &WorkReportsResult{Period: p.Label, Reports: rs}, nil
 }
 
+// NoticesResult lists announcements received in a period.
+type NoticesResult struct {
+	Period  string         `json:"period"`
+	Notices []store.Notice `json:"notices"`
+}
+
+// Notices returns the announcements received in a period; with no date it
+// covers the last 30 days.
+func (a *App) Notices(date, from, to, keyword string, limit int, refresh bool) (*NoticesResult, error) {
+	p := analysis.RecentPeriod(30, time.Now())
+	if date != "" || from != "" || to != "" {
+		var err error
+		if p, err = analysis.ParsePeriod(date, from, to); err != nil {
+			return nil, err
+		}
+	}
+	s, err := a.Snapshot(refresh)
+	if err != nil {
+		return nil, err
+	}
+	ns, err := s.Notices(p.FromMS(), p.ToMS(), keyword, limit)
+	if err != nil {
+		return nil, err
+	}
+	return &NoticesResult{Period: p.Label, Notices: ns}, nil
+}
+
 // Unread lists conversations with unread messages, most important first.
 func (a *App) Unread(maxMsgs int, refresh bool) ([]store.UnreadConv, error) {
 	s, err := a.Snapshot(refresh)

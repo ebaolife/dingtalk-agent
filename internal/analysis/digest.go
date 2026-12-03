@@ -158,12 +158,15 @@ func BuildDigest(in *Input, rep *Report, o DigestOptions) *Digest {
 	// Budget: header + pending sections are always kept; so are the 日志
 	// reports, which notification-skipping would otherwise drop.
 	var reports []store.WorkReport
+	var notices []store.Notice
 	for i := len(in.Msgs) - 1; i >= 0; i-- {
 		if r, ok := store.ReportFromMessage(in.Msgs[i]); ok {
 			reports = append(reports, r)
+		} else if n, ok := store.NoticeFromMessage(in.Msgs[i]); ok {
+			notices = append(notices, n)
 		}
 	}
-	head := digestHeader(rep) + workReportsSection(reports, 300)
+	head := digestHeader(rep) + workReportsSection(reports, 300) + noticesSection(notices, 300)
 	budget := o.MaxChars - runeLen(head)
 	var body strings.Builder
 	for _, dc := range convs {

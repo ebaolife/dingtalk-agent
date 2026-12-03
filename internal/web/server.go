@@ -104,6 +104,7 @@ func (s *Server) routes(mcp http.Handler) {
 	m.HandleFunc("GET /api/agent/calendar", s.apiAgentCalendar)
 	m.HandleFunc("GET /api/agent/work-reports", s.apiWorkReports)
 	m.HandleFunc("GET /api/agent/unread", s.apiUnread)
+	m.HandleFunc("GET /api/agent/announcements", s.apiNotices)
 	m.HandleFunc("GET /api/agent/summary", s.apiGetSummary)
 	m.HandleFunc("PUT /api/agent/summary", s.apiPutSummary)
 	m.HandleFunc("POST /api/agent/summary", s.apiPutSummary)
@@ -260,22 +261,44 @@ func (s *Server) apiConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiAccounts(w http.ResponseWriter, r *http.Request) {
-	uid := s.a.Cfg.UID()
+	active := filepath.Clean(s.a.Cfg.DingTalkDir())
 	name := ""
 	if snap, err := s.a.Store.Snapshot(); err == nil {
 		name = snap.MyName()
 	}
-	writeJSON(w, 200, map[string]any{
-		"accounts": []map[string]any{{
-			"uid": uid, "display_name": name, "version": config.AccountVersion(s.a.Cfg.DingTalkDir()), "active": true, "supported": true,
-			"data_dir": s.a.Cfg.DingTalkDir(),
-		}},
-		"active_uid": uid,
-	})
+	out := []map[string]any{}
+	for _, a := range config.DiscoverAccounts() {
+		isActive := filepath.Clean(a.Dir) == active
+		display := s.a.Cfg.AccountName(a.Dir)
+		if isActive && name != "" {
+			display = name
+		}
+		out = append(out, map[string]any{
+			"dir_name": a.DirName, "data_dir": a.Dir, "version": a.Version, "display_name": display,
+			"last_modified": a.Modified.Format(time.DateTime), "active": isActive,
+		})
+	}
+	writeJSON(w, 200, map[string]any{"accounts": out, "active_uid": s.a.Cfg.UID()})
 }
 
 func (s *Server) apiSelectAccount(w http.ResponseWriter, r *http.Request) {
-	writeErr(w, http.StatusBadRequest, errors.New("only the active account is supported; set uid/dingtalk_dir in data/config.json to change it"))
+	var body struct {
+		Dir string `json:"data_dir"`
+	}
+	if err := decodeBody(r, &body); err != nil || strings.TrimSpace(body.Dir) == "" {
+		writeErr(w, 400, errors.New("missing data_dir"))
+		return
+	}
+	st, err := s.a.Syncer.SwitchAccount(body.Dir)
+	if errors.Is(err, syncer.ErrBusy) {
+		writeErr(w, http.StatusConflict, errors.New("正在同步，请稍后再试"))
+		return
+	}
+	if err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"uid": s.a.Cfg.UID(), "sync": st})
 }
 
 func (s *Server) apiConversations(w http.ResponseWriter, r *http.Request) {
@@ -550,6 +573,7 @@ func (s *Server) apiAgentIndex(w http.ResponseWriter, r *http.Request) {
 			{"method": "GET", "path": "/api/agent/digest?date=&from=&to=&scope=all|involved&max_chars=60000&format=markdown|json&refresh=", "desc": "conversation-grouped message digest for LLM summarization"},
 			{"method": "GET", "path": "/api/agent/messages?cid=&date=&from=&to=&limit=", "desc": "full messages of one conversation in a period"},
 			{"method": "GET", "path": "/api/agent/calendar?date=&from=&to=&include_closed=", "desc": "calendar entries: meetings (room, organizer, my response), approval todos, AI minutes"},
+			{"method": "GET", "path": "/api/agent/announcements?date=&from=&to=&keyword=&limit=", "desc": "company announcements (公告): title, publisher, time, body preview, attachment count; defaults to the last 30 days"},
 			{"method": "GET", "path": "/api/agent/unread?max_messages=", "desc": "conversations with unread messages (@me and single chats first) with their newest unread messages"},
 			{"method": "GET", "path": "/api/agent/work-reports?date=&from=&to=&author=&limit=", "desc": "日志 reports (daily/weekly) others submitted to me, with every form field; defaults to the last 7 days"},
 			{"method": "GET", "path": "/api/search?q=&from=&to=&cid=&limit=", "desc": "keyword search"},
@@ -645,6 +669,17 @@ func (s *Server) apiAgentCalendar(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiWorkReports(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	res, err := s.a.WorkReports(q.Get("date"), q.Get("from"), q.Get("to"), q.Get("author"),
+		qInt(r, "limit", 500, 1, 2000), qBool(r, "refresh"))
+	if err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, res)
+}
+
+func (s *Server) apiNotices(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	res, err := s.a.Notices(q.Get("date"), q.Get("from"), q.Get("to"), q.Get("keyword"),
 		qInt(r, "limit", 500, 1, 2000), qBool(r, "refresh"))
 	if err != nil {
 		writeErr(w, 400, err)

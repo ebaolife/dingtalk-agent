@@ -32,6 +32,7 @@ const ICONS = {
   room: '<path d="M12 20.5s6.5-5.4 6.5-10.5a6.5 6.5 0 0 0-13 0c0 5.1 6.5 10.5 6.5 10.5Z"/><circle cx="12" cy="10" r="2.3"/>',
   video: '<rect x="3.5" y="6.5" width="12" height="11" rx="2.5"/><path d="m15.5 10.5 5-3v9l-5-3"/>',
   file: '<path d="M7 3.5h7l4.5 4.5v12.5H7Z"/><path d="M14 3.5V8h4.5"/>',
+  notice: '<path d="M4 10v4a1 1 0 0 0 1 1h2l5 4V5L7 9H5a1 1 0 0 0-1 1Z"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/>',
   report: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
   card: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17"/>',
   approval: '<path d="M8 4.5h8M9 3.5h6v3H9z"/><rect x="5" y="5" width="14" height="15.5" rx="2.5"/><path d="m9 13 2 2 4-4"/>',
@@ -207,7 +208,7 @@ function setQuery(params) {
   history.replaceState(null, '', `#/${r.name}${r.arg ? '/' + encodeURIComponent(r.arg) : ''}${q ? '?' + q : ''}`);
 }
 
-const VIEWS = { chat: viewChat, ai: viewAI, report: viewReport, todos: viewTodos, reports: viewReports, calendar: viewCalendar, search: viewSearch, exports: viewExports, settings: viewSettings };
+const VIEWS = { chat: viewChat, ai: viewAI, report: viewReport, todos: viewTodos, reports: viewReports, notices: viewNotices, calendar: viewCalendar, search: viewSearch, exports: viewExports, settings: viewSettings };
 let renderSeq = 0;
 async function render() {
   const r = parseRoute();
@@ -1279,6 +1280,45 @@ async function viewReports(r, alive) {
   $('#repList').innerHTML = [...byDay].map(([, rs]) =>
     `<section class="rep-day"><h2>${esc(dayLabel(rs[0].time))}</h2>${rs.map(reportCard).join('')}</section>`).join('');
 }
+// ---------------------------------------------------------------- notices
+// Company announcements (公告) received as work-notification cards.
+const NOTICE_RANGES = [[30, '近 30 天'], [90, '近 90 天'], [365, '近一年'], [0, '全部']];
+async function viewNotices(r, alive) {
+  const days = r.params.has('days') ? Number(r.params.get('days')) || 0 : 30; // 0 = all history
+  $('#view').innerHTML = `<div class="page"><div class="page-inner" style="max-width:920px">
+    <div class="page-head"><h1>公告</h1><span class="muted" id="ntCount"></span><div class="grow"></div>
+      <label class="search-input nt-search">${icon('search')}<input class="input" id="ntSearch" placeholder="搜索公告" autocomplete="off"></label>
+      <div class="seg" id="ntRange">${NOTICE_RANGES.map(([d, l]) => `<button data-d="${d}" class="${d === days ? 'active' : ''}">${l}</button>`).join('')}</div>
+    </div>
+    <p class="muted nt-note">正文为钉钉本地保存的摘要，完整内容和附件请在钉钉中查看。</p>
+    <div id="ntList"><div class="card skeleton" style="height:160px"></div></div></div></div>`;
+  $('#ntRange').onclick = e => e.target.dataset.d && go(`#/notices?days=${e.target.dataset.d}`);
+  const to = new Date(), from = new Date();
+  from.setDate(to.getDate() - days + 1);
+  let d;
+  try { d = await api(`/api/agent/announcements?from=${days ? ymd(from) : '2000-01-01'}&to=${ymd(to)}`); }
+  catch (e) { if (alive()) $('#ntList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!alive()) return;
+  const show = () => {
+    const kw = $('#ntSearch').value.trim();
+    const list = kw ? d.notices.filter(n => (n.title + '\n' + n.body + '\n' + n.author).includes(kw)) : d.notices;
+    $('#ntCount').textContent = `${d.period} · ${list.length} 条`;
+    $('#ntList').innerHTML = list.length ? list.map(noticeCard).join('')
+      : `<div class="card"><div class="empty">${kw ? '没有匹配的公告' : `这段时间没有收到公告${days ? '，可以切到「全部」看更早的' : ''}`}</div></div>`;
+  };
+  $('#ntSearch').oninput = show;
+  show();
+}
+function noticeCard(n) {
+  return `<article class="card nt-card">
+    <header><h2>${esc(n.title)}</h2>
+      <div class="nt-meta">${n.author ? `<span>${esc(n.author)}</span>` : ''}<span>${esc(n.time_str.slice(0, 16))}</span>
+        ${n.files ? `<span class="tag">${icon('file').replace('<svg', '<svg width="11" height="11"')}附件 ${n.files} 个</span>` : ''}
+        <a class="btn btn-sm btn-ghost" href="#/chat/${encodeURIComponent(n.cid)}">在会话中查看</a></div></header>
+    ${n.body ? `<div class="nt-body">${esc(n.body)}</div>` : ''}
+  </article>`;
+}
+
 function reportCard(x) {
   const who = x.author || x.title;
   return `<article class="card rep-card">
@@ -1689,6 +1729,11 @@ async function viewSettings(r, alive) {
         </div>
       </div></section>
 
+    <section class="card" style="margin-top:16px"><div class="card-head"><h3>钉钉账号</h3>
+      <span class="muted">本机登录过的钉钉账号，切换后会重新同步</span></div>
+      <div class="card-body"><div class="acct-list" id="acctList"><div class="skeleton" style="height:52px"></div></div>
+      <p class="muted acct-note">AI 日报、待办和对话记录不区分账号，切换后仍会显示。</p></div></section>
+
     <section class="card" style="margin-top:16px"><div class="card-head"><h3>接入 Agent</h3></div>
       <div class="card-body"><div class="set-rows">
         ${row('MCP 地址', `<code>${esc(st.mcp_url)}</code>`, copyBtn(st.mcp_url))}
@@ -1702,7 +1747,6 @@ async function viewSettings(r, alive) {
           `<button class="btn btn-sm" id="updCheck">${icon('sync')}检查更新</button>`)}
         ${row('自动检查更新', `<label class="switch"><input type="checkbox" id="updAuto" ${st.auto_update_check ? 'checked' : ''}><i></i>
           <span>启动时和每 12 小时检查一次 GitHub 上的新版本</span></label>`)}
-        ${row('钉钉账号', `${esc(S.me.name)} <span class="muted">UID ${esc(st.uid)}</span>`)}
         ${row('钉钉数据目录', `<code>${esc(st.dingtalk_dir)}</code>`)}
         ${row('本地数据目录', `<code>${esc(st.data_dir)}</code>`, copyBtn(st.data_dir))}
       </div></div></section>
@@ -1731,10 +1775,44 @@ async function viewSettings(r, alive) {
     try { await api('/api/settings', { method: 'PUT', json: { auto_update_check: e.target.checked } }); toast(e.target.checked ? '已开启自动检查更新' : '已关闭自动检查更新'); }
     catch (err) { toast(err.message); }
   };
+  loadAccounts(alive);
   $('#settingsPage').addEventListener('click', e => {
+    const sw = e.target.closest('[data-switch]');
+    if (sw) { switchAccount(sw); return; }
     const b = e.target.closest('[data-copy]');
     if (b) navigator.clipboard.writeText(b.dataset.copy).then(() => toast('已复制'));
   });
+}
+
+async function loadAccounts(alive) {
+  let d;
+  try { d = await api('/api/accounts'); }
+  catch (e) { if (alive()) $('#acctList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!alive()) return;
+  $('#acctList').innerHTML = d.accounts.length ? d.accounts.map(a => {
+    const name = a.display_name || '未知账号';
+    return `<div class="acct${a.active ? ' active' : ''}">
+      ${avatar(a.display_name || '?')}
+      <div class="acct-main"><b>${esc(name)}</b>
+        <span>${esc(a.dir_name)} · 钉钉数据更新于 ${esc(a.last_modified.slice(0, 16))}</span></div>
+      ${a.active ? '<span class="tag tag-blue">当前使用</span>'
+        : `<button class="btn btn-sm" data-switch="${esc(a.data_dir)}" data-name="${esc(name)}">切换到此账号</button>`}
+    </div>`;
+  }).join('') : '<div class="empty">没有找到本机的钉钉账号</div>';
+}
+async function switchAccount(btn) {
+  if (!confirm(`切换到「${btn.dataset.name}」？切换后会重新同步该账号的数据。`)) return;
+  $$('#acctList [data-switch]').forEach(b => { b.disabled = true; });
+  btn.textContent = '切换中…';
+  try {
+    await api('/api/accounts/select', { method: 'POST', json: { data_dir: btn.dataset.switch } });
+    toast('已切换账号');
+    setTimeout(() => location.reload(), 600);
+  } catch (e) {
+    toast('切换失败：' + e.message, 5000);
+    $$('#acctList [data-switch]').forEach(b => { b.disabled = false; });
+    btn.textContent = '切换到此账号';
+  }
 }
 
 // ================================================================== SYNC
