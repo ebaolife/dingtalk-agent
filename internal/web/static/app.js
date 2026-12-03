@@ -32,6 +32,7 @@ const ICONS = {
   room: '<path d="M12 20.5s6.5-5.4 6.5-10.5a6.5 6.5 0 0 0-13 0c0 5.1 6.5 10.5 6.5 10.5Z"/><circle cx="12" cy="10" r="2.3"/>',
   video: '<rect x="3.5" y="6.5" width="12" height="11" rx="2.5"/><path d="m15.5 10.5 5-3v9l-5-3"/>',
   file: '<path d="M7 3.5h7l4.5 4.5v12.5H7Z"/><path d="M14 3.5V8h4.5"/>',
+  report: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
   card: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17"/>',
   approval: '<path d="M8 4.5h8M9 3.5h6v3H9z"/><rect x="5" y="5" width="14" height="15.5" rx="2.5"/><path d="m9 13 2 2 4-4"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
@@ -174,6 +175,7 @@ const S = {
   convsLoadedAt: 0,
   chat: null, // { cid, offset, total, msgs, loading }
   dataKey: null, // latest message time seen in the sync status; a change means new data
+  syncedAt: '', // last_sync_time_str of the latest sync, shown with unread counts
 };
 
 async function loadConvs(force = false) {
@@ -205,7 +207,7 @@ function setQuery(params) {
   history.replaceState(null, '', `#/${r.name}${r.arg ? '/' + encodeURIComponent(r.arg) : ''}${q ? '?' + q : ''}`);
 }
 
-const VIEWS = { chat: viewChat, ai: viewAI, report: viewReport, todos: viewTodos, calendar: viewCalendar, search: viewSearch, exports: viewExports, settings: viewSettings };
+const VIEWS = { chat: viewChat, ai: viewAI, report: viewReport, todos: viewTodos, reports: viewReports, calendar: viewCalendar, search: viewSearch, exports: viewExports, settings: viewSettings };
 let renderSeq = 0;
 async function render() {
   const r = parseRoute();
@@ -230,7 +232,7 @@ async function viewChat(r, alive) {
           <div class="conv-top">
             <label class="search-input">${icon('search')}<input class="input" id="convSearch" placeholder="搜索会话" autocomplete="off"></label>
             <div class="seg" id="convSeg">
-              <button data-f="all">全部</button><button data-f="single">单聊</button><button data-f="group">群聊</button><button data-f="project">项目</button>
+              <button data-f="all">全部</button><button data-f="single">单聊</button><button data-f="group">群聊</button><button data-f="project">项目</button><button data-f="unread">未读<i class="seg-num" id="unreadNum" hidden></i></button>
             </div>
           </div>
           <div class="conv-list" id="convList"><div class="skeleton" style="height:56px;margin:6px"></div><div class="skeleton" style="height:56px;margin:6px"></div></div>
@@ -244,6 +246,10 @@ async function viewChat(r, alive) {
       S.convFilter = e.target.dataset.f; renderConvList();
     });
     $('#convList').addEventListener('click', e => {
+      if (e.target.closest('[data-act="ask-unread"]')) {
+        go('#/ai?ask=' + encodeURIComponent('帮我看看未读消息：哪些需要我处理或回复（按紧急程度排序，说明原因并帮我起草回复），其余的简要概括一下'));
+        return;
+      }
       const el = e.target.closest('.conv');
       if (el) go(`#/chat/${encodeURIComponent(el.dataset.cid)}`);
     });
@@ -268,6 +274,7 @@ function filteredConvs() {
     if (S.convFilter === 'single' && c.type !== 'single') return false;
     if (S.convFilter === 'group' && c.type !== 'group') return false;
     if (S.convFilter === 'project' && !c.is_project) return false;
+    if (S.convFilter === 'unread' && !(c.unread_count > 0)) return false;
     return !kw || c.title.toLowerCase().includes(kw);
   });
 }
@@ -276,6 +283,11 @@ function renderConvList() {
   $$('#convSeg button').forEach(b => b.classList.toggle('active', b.dataset.f === S.convFilter));
   const list = filteredConvs();
   const cur = parseRoute().arg;
+  const unread = S.convs.filter(c => c.unread_count > 0);
+  const unreadMsgs = unread.reduce((n, c) => n + c.unread_count, 0);
+  const num = $('#unreadNum');
+  num.hidden = !unread.length;
+  num.textContent = unread.length;
   const rows = list.slice(0, 400).map(c => {
     const lm = c.last_message;
     let preview = '';
@@ -285,10 +297,15 @@ function renderConvList() {
       ${convAvatar(c)}
       <div class="conv-main">
         <div class="conv-row"><div class="conv-title">${esc(c.title || c.cid)}</div><div class="conv-time">${shortTime(t)}</div></div>
-        <div class="conv-row"><div class="conv-preview">${esc(preview) || '&nbsp;'}</div>${c.is_top ? icon('pin', 'conv-pin') : ''}</div>
+        <div class="conv-row"><div class="conv-preview">${esc(preview) || '&nbsp;'}</div>${c.is_top ? icon('pin', 'conv-pin') : ''}${c.unread_count > 0 ? `<span class="conv-unread" title="${c.unread_count} 条未读">${c.unread_count > 99 ? '99+' : c.unread_count}</span>` : ''}</div>
       </div></div>`;
   }).join('');
-  $('#convList').innerHTML = (rows || '<div class="empty">没有匹配的会话</div>') +
+  const banner = S.convFilter === 'unread' && unread.length && !S.convSearch
+    ? `<div class="unread-banner"><div><b>${unread.length}</b> 个会话 · <b>${unreadMsgs}</b> 条未读<span>${S.syncedAt ? `数据同步于 ${esc(syncedLabel(S.syncedAt))}` : '以上次同步时钉钉的状态为准'}</span></div>
+        <button class="btn btn-sm btn-primary" data-act="ask-unread">${icon('spark')}AI 帮我看</button></div>`
+    : '';
+  const none = S.convFilter === 'unread' ? '<div class="empty">没有未读消息 🎉</div>' : '<div class="empty">没有匹配的会话</div>';
+  $('#convList').innerHTML = banner + (rows || none) +
     (list.length > 400 ? `<div class="conv-count">仅显示前 400 个，共 ${list.length} 个，请用搜索缩小范围</div>` : '');
 }
 
@@ -427,8 +444,8 @@ function fileCard(a) {
     ? `<a class="file-card" href="/api/local-file?path=${encodeURIComponent(a.local_path)}" target="_blank">${inner}</a>`
     : `<div class="file-card">${inner}</div>`;
 }
-function miniCard(title, iconName, text) {
-  return `<div class="mini-card"><div class="mc-head">${icon(iconName)}${esc(title)}</div><div class="mc-body">${text}</div></div>`;
+function miniCard(title, iconName, text, cls = '') {
+  return `<div class="mini-card ${cls}"><div class="mc-head">${icon(iconName)}${esc(title)}</div><div class="mc-body">${text}</div></div>`;
 }
 
 // Returns [html, isMedia]
@@ -441,7 +458,13 @@ function renderContent(m) {
       const imgs = (m.image_info && m.image_info.images) || [];
       return imgs.length ? [imgs.map(i => imgTag(i, 'msg-img')).join(''), true] : ['<span class="ph">图片未缓存到本地</span>', false];
     }
-    case 300: return ['🎙 语音消息', false];
+    case 300: { // work notification card (日志、公告、考勤…), or a voice note
+      const head = /^【([^】]+)】/.exec(m.text || '');
+      if (!head) return ['🎙 语音消息', false];
+      const [title, ...body] = m.text.slice(head[0].length).split('\n');
+      const html = `<b>${esc(title)}</b>${body.length ? '\n' + esc(body.join('\n')) : ''}`;
+      return [miniCard(head[1], 'card', html, 'mc-full'), true];
+    }
     case 501: case 503: case 4:
       return files.length ? [files.map(fileCard).join(''), true] : ['[文件]', false];
     case 1101: return ['📞 通话记录', false];
@@ -797,6 +820,7 @@ const AI_SUGGESTIONS = [
     ['答应别人的事', '最近一周我答应过别人、但还没完成的事情有哪些？'],
     ['需要回复的消息', '有哪些消息在等我回复？按紧急程度排序，并帮我起草回复'],
     ['明天的安排', '结合明天的日程和未完成的待办，帮我安排一下明天的工作'],
+    ['团队日志', '汇总这周下属和同事提交的日志：各人完成了什么、遇到的问题，以及需要我协调的事'],
   ]],
   ['从聊天记录里找答案', [
     ['问题怎么解决的', '之前「问题或报错关键词」是怎么解决的？原因是什么、谁处理的？'],
@@ -845,6 +869,8 @@ async function viewAI(r, alive) {
   else renderAIEmpty(ready);
   const mention = r.params.get('mention');
   if (mention) { const c = convOf(mention); if (c) insertMention(c, true); history.replaceState(null, '', '#/ai'); }
+  const ask = r.params.get('ask');
+  if (ask) { $('#aiInput').value = ask; history.replaceState(null, '', '#/ai'); }
   $('#aiInput').focus();
 }
 
@@ -1209,6 +1235,57 @@ async function viewTodos(r, alive) {
   await loadConvs();
   if (!alive()) return;
   await refreshTodos(status, kind);
+}
+
+// ---------------------------------------------------------------- reports
+// 日志 (daily/weekly reports) other people submitted to me, read from the
+// work-notification cards in the local database.
+const REPORT_RANGES = [[7, '近 7 天'], [30, '近 30 天'], [90, '近 90 天'], [365, '近一年'], [0, '全部']];
+async function viewReports(r, alive) {
+  const days = r.params.has('days') ? Number(r.params.get('days')) || 0 : 7; // 0 = all history
+  const author = r.params.get('author') || '';
+  const link = (d, a) => `#/reports?days=${d}${a ? '&author=' + encodeURIComponent(a) : ''}`;
+  $('#view').innerHTML = `<div class="page"><div class="page-inner" style="max-width:920px">
+    <div class="page-head"><h1>日志</h1><span class="muted" id="repCount"></span><div class="grow"></div>
+      <div class="seg" id="repRange">${REPORT_RANGES.map(([d, l]) => `<button data-d="${d}" class="${d === days ? 'active' : ''}">${l}</button>`).join('')}</div>
+      <button class="btn btn-sm" id="repAsk">${icon('spark')}让 AI 汇总</button>
+    </div>
+    <nav class="rep-authors" id="repAuthors" aria-label="按提交人筛选"></nav>
+    <div id="repList"><div class="card skeleton" style="height:180px"></div></div></div></div>`;
+  $('#repRange').onclick = e => e.target.dataset.d && go(link(e.target.dataset.d, author));
+  $('#repAsk').onclick = () => go('#/ai?ask=' + encodeURIComponent(
+    `汇总${author ? ' ' + author + ' ' : '团队'}${days ? `最近 ${days} 天` : ''}提交的日志：各人完成了什么、遇到的问题、下一步计划，以及需要我协调或决策的事`));
+  const to = new Date(), from = new Date();
+  from.setDate(to.getDate() - days + 1);
+  let d;
+  try { d = await api(`/api/agent/work-reports?from=${days ? ymd(from) : '2000-01-01'}&to=${ymd(to)}`); }
+  catch (e) { if (alive()) $('#repList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!alive()) return;
+  const whoOf = x => x.author || x.title;
+  const counts = new Map();
+  d.reports.forEach(x => counts.set(whoOf(x), (counts.get(whoOf(x)) || 0) + 1));
+  const list = author ? d.reports.filter(x => whoOf(x) === author) : d.reports;
+  $('#repCount').textContent = `${d.period} · ${list.length} 份`;
+  $('#repAuthors').innerHTML = counts.size
+    ? [['', '全部', d.reports.length], ...[...counts].sort((a, b) => b[1] - a[1]).map(([a, n]) => [a, a, n])]
+      .map(([a, label, n]) => `<a class="rep-chip${a === author ? ' active' : ''}" href="${link(days, a)}">${esc(label)}<span>${n}</span></a>`).join('')
+    : '';
+  if (!list.length) {
+    $('#repList').innerHTML = `<div class="card"><div class="empty">这段时间没有收到日志${days ? `，可以切到「全部」看更早的` : ''}<br>下属或同事在钉钉「日志」里提交给你的日报、周报会出现在这里</div></div>`;
+    return;
+  }
+  const byDay = new Map();
+  list.forEach(x => { const k = x.time_str.slice(0, 10); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(x); });
+  $('#repList').innerHTML = [...byDay].map(([, rs]) =>
+    `<section class="rep-day"><h2>${esc(dayLabel(rs[0].time))}</h2>${rs.map(reportCard).join('')}</section>`).join('');
+}
+function reportCard(x) {
+  const who = x.author || x.title;
+  return `<article class="card rep-card">
+    <header>${avatar(who)}<div class="rep-who"><b>${esc(who)}</b><span>${esc(x.kind)} · ${esc(x.time_str.slice(11, 16))}</span></div>
+      <a class="btn btn-sm btn-ghost" href="#/chat/${encodeURIComponent(x.cid)}">在会话中查看</a></header>
+    ${x.fields.map(f => `<div class="rep-field"><div class="rep-k">${esc(f.name.replace(/[：:]\s*$/, ''))}</div><div class="rep-v">${esc(f.value)}</div></div>`).join('')}
+  </article>`;
 }
 
 const PRIO = { high: ['高', 'tag-red'], medium: ['中', 'tag-orange'], low: ['低', ''] };
@@ -1670,7 +1747,10 @@ async function refreshSyncStatus(quiet = false) {
     const key = s.last_sync_time || 0;
     const changed = S.dataKey !== null && key !== S.dataKey && !s.is_syncing;
     if (!s.is_syncing) S.dataKey = key;
+    const syncedAt = S.syncedAt;
+    S.syncedAt = s.last_sync_time_str || '';
     if (changed && !quiet) refreshLiveData();
+    else if (S.syncedAt !== syncedAt && S.convFilter === 'unread' && $('#convList')) renderConvList();
     const btn = $('#syncBtn');
     btn.classList.toggle('spinning', s.is_syncing);
     btn.classList.toggle('error', !!s.last_error && !s.is_syncing);
@@ -1678,6 +1758,11 @@ async function refreshSyncStatus(quiet = false) {
       : `最新消息 ${s.latest_message_str || '-'}\n上次同步 ${s.last_sync_time_str || '-'}${s.next_sync_time ? '\n下次自动同步 ' + s.next_sync_time : ''}\n点击立即同步`;
     $('#syncLabel').textContent = s.is_syncing ? '同步中' : '同步';
   } catch (_) {}
+}
+// syncedLabel shortens "2026-12-03 14:31:08" to "今天 14:31" / "12-02 14:31".
+function syncedLabel(str) {
+  const day = str.slice(0, 10), hm = str.slice(11, 16);
+  return day === ymd(new Date()) ? `今天 ${hm}` : `${day.slice(5)} ${hm}`;
 }
 async function syncNow() {
   const btn = $('#syncBtn');

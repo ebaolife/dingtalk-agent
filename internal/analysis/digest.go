@@ -2,10 +2,12 @@ package analysis
 
 import (
 	"fmt"
-	"github.com/qqshow/dingtalk-agent/internal/textutil"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/qqshow/dingtalk-agent/internal/store"
+	"github.com/qqshow/dingtalk-agent/internal/textutil"
 )
 
 // DigestOptions controls the LLM-oriented digest.
@@ -153,8 +155,15 @@ func BuildDigest(in *Input, rep *Report, o DigestOptions) *Digest {
 		return convs[i].Messages > convs[j].Messages
 	})
 
-	// Budget: header + pending sections are always kept.
-	head := digestHeader(rep)
+	// Budget: header + pending sections are always kept; so are the 日志
+	// reports, which notification-skipping would otherwise drop.
+	var reports []store.WorkReport
+	for i := len(in.Msgs) - 1; i >= 0; i-- {
+		if r, ok := store.ReportFromMessage(in.Msgs[i]); ok {
+			reports = append(reports, r)
+		}
+	}
+	head := digestHeader(rep) + workReportsSection(reports, 300)
 	budget := o.MaxChars - runeLen(head)
 	var body strings.Builder
 	for _, dc := range convs {

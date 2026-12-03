@@ -97,6 +97,42 @@ func (a *App) Report(date, from, to string, refresh bool) (*ReportWithExtras, er
 	return &ReportWithExtras{Report: r, Summary: sum, Weekly: weekly, Todos: todos}, nil
 }
 
+// WorkReportsResult lists 日志 reports received in a period.
+type WorkReportsResult struct {
+	Period  string             `json:"period"`
+	Reports []store.WorkReport `json:"reports"`
+}
+
+// WorkReports returns the 日志 reports received in a period; with no date it
+// covers the last 7 days.
+func (a *App) WorkReports(date, from, to, author string, limit int, refresh bool) (*WorkReportsResult, error) {
+	p := analysis.RecentPeriod(7, time.Now())
+	if date != "" || from != "" || to != "" {
+		var err error
+		if p, err = analysis.ParsePeriod(date, from, to); err != nil {
+			return nil, err
+		}
+	}
+	s, err := a.Snapshot(refresh)
+	if err != nil {
+		return nil, err
+	}
+	rs, err := s.WorkReports(p.FromMS(), p.ToMS(), author, limit)
+	if err != nil {
+		return nil, err
+	}
+	return &WorkReportsResult{Period: p.Label, Reports: rs}, nil
+}
+
+// Unread lists conversations with unread messages, most important first.
+func (a *App) Unread(maxMsgs int, refresh bool) ([]store.UnreadConv, error) {
+	s, err := a.Snapshot(refresh)
+	if err != nil {
+		return nil, err
+	}
+	return s.UnreadConversations(maxMsgs)
+}
+
 // CalendarResult lists calendar entries of a period.
 type CalendarResult struct {
 	Period    string        `json:"period"`

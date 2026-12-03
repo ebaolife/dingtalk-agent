@@ -68,14 +68,15 @@ func (s *Snapshot) Messages(cid string, limit, offset int, since, until int64) (
 
 // RangeQuery selects messages across all tables.
 type RangeQuery struct {
-	From, To   int64    // ms, [From, To)
-	CIDs       []string // optional filter
-	Keyword    string   // optional LIKE filter on raw content
-	SenderID   int64    // optional
-	Desc       bool
-	Limit      int // 0 = unlimited
-	Offset     int
-	WithImages bool
+	From, To    int64    // ms, [From, To)
+	CIDs        []string // optional filter
+	Keyword     string   // optional LIKE filter on raw content
+	SenderID    int64    // optional
+	ContentType int64    // optional
+	Desc        bool
+	Limit       int // 0 = unlimited
+	Offset      int
+	WithImages  bool
 }
 
 func (s *Snapshot) tablesFor(cids []string) []string {
@@ -124,6 +125,10 @@ func (s *Snapshot) Range(q RangeQuery) ([]*Message, error) {
 	if q.SenderID != 0 {
 		conds = append(conds, "senderId = ?")
 		condArgs = append(condArgs, q.SenderID)
+	}
+	if q.ContentType != 0 {
+		conds = append(conds, "contentType = ?")
+		condArgs = append(condArgs, q.ContentType)
 	}
 	where := " WHERE " + strings.Join(conds, " AND ")
 

@@ -1,0 +1,87 @@
+package store
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+// cardContent builds a message content column holding one attachment whose
+// extension is the given fields, encoded as a JSON string the way DingTalk
+// stores it.
+func cardContent(t *testing.T, ext map[string]any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(ext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]any{"attachments": []any{map[string]any{"type": 300, "extension": string(b)}}}
+}
+
+func TestParseWorkCard(t *testing.T) {
+	form, _ := json.Marshal([]map[string]string{
+		{"k": "今日工作内容：", "v": "1 主备切换测试\r\n2 修复节点掉线"},
+		{"k": "明日工作安排：", "v": ""},
+		{"k": "需协调：", "v": "无"},
+	})
+	for _, tc := range []struct {
+		name   string
+		ext    map[string]any
+		want   string
+		isCard bool
+	}{
+		{
+			name:   "report with form",
+			ext:    map[string]any{"h_tl": "日志", "b_tl": "王斌的日报", "b_form": string(form)},
+			want:   "【日志】王斌的日报\n今日工作内容： 1 主备切换测试\n2 修复节点掉线\n需协调： 无",
+			isCard: true,
+		},
+		{
+			name:   "notice with body",
+			ext:    map[string]any{"h_tl": "公告", "b_tl": "关于财务封账的通知", "b_content": "封账时间：12月15日"},
+			want:   "【公告】关于财务封账的通知\n封账时间：12月15日",
+			isCard: true,
+		},
+		{
+			name:   "voice has no card fields",
+			ext:    map[string]any{"duration": "3"},
+			isCard: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			card := parseWorkCard(cardContent(t, tc.ext))
+			got := ""
+			if card != nil {
+				got = card.Text()
+			}
+			if (card != nil) != tc.isCard || got != tc.want {
+				t.Errorf("parseWorkCard() = %q, card %v; want %q, %v", got, card != nil, tc.want, tc.isCard)
+			}
+		})
+	}
+}
+
+func TestParseMessageWorkCard(t *testing.T) {
+	s := &Snapshot{}
+	raw, _ := json.Marshal(cardContent(t, map[string]any{"h_tl": "考勤打卡", "b_tl": "你有一次缺卡已改为正常"}))
+	m := s.parseMessage(1, "c", 2, 0, CTWorkCard, string(raw), 0, "", "", false)
+	if m.Text != "【考勤打卡】你有一次缺卡已改为正常" || m.ContentTypeName != "工作通知" {
+		t.Errorf("card: text %q, type %q", m.Text, m.ContentTypeName)
+	}
+	m = s.parseMessage(1, "c", 2, 0, CTWorkCard, `{"attachments":[]}`, 0, "", "", false)
+	if m.Text != "[语音]" || m.ContentTypeName != "语音" {
+		t.Errorf("voice: text %q, type %q", m.Text, m.ContentTypeName)
+	}
+}
+
+func TestReportAuthorKind(t *testing.T) {
+	for _, tc := range []struct{ title, author, kind string }{
+		{"王斌的日报", "王斌", "日报"},
+		{"赵宇的周报（第48周）", "赵宇", "周报（第48周）"},
+		{"项目月报", "", "项目月报"},
+	} {
+		a, k := reportAuthorKind(tc.title)
+		if a != tc.author || k != tc.kind {
+			t.Errorf("reportAuthorKind(%q) = %q, %q; want %q, %q", tc.title, a, k, tc.author, tc.kind)
+		}
+	}
+}

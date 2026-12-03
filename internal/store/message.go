@@ -16,7 +16,7 @@ import (
 const (
 	CTText     = 1
 	CTImage    = 2
-	CTVoice    = 300
+	CTWorkCard = 300 // work notifications (日志、公告、考勤…); older clients also used it for voice
 	CTFile     = 501
 	CTRichText = 1200
 	CTCall     = 1101
@@ -26,7 +26,7 @@ const (
 
 var ContentTypeNames = map[int64]string{
 	1: "文本", 2: "图片", 4: "文件", 102: "系统消息", 104: "系统通知", 202: "链接",
-	300: "语音", 400: "视频", 500: "位置", 501: "文件", 503: "文件", 1101: "通话",
+	300: "工作通知", 400: "视频", 500: "位置", 501: "文件", 503: "文件", 1101: "通话",
 	1200: "富文本", 1201: "交互卡片", 1202: "系统提示", 1400: "审批", 1500: "任务",
 	1600: "日程", 2900: "互动卡片", 2950: "小程序卡片", 3100: "引用消息",
 }
@@ -79,6 +79,7 @@ type Message struct {
 	AtIDs           map[string]string `json:"at_ids"`
 	Attachments     []Attachment      `json:"attachments"`
 	ImageInfo       *ImageInfo        `json:"image_info,omitempty"`
+	Card            *WorkCard         `json:"card,omitempty"` // work-notification card (日志、公告…)
 	IsMine          bool              `json:"is_mine"`
 	MentionsMe      bool              `json:"mentions_me"`
 	MentionsAll     bool              `json:"mentions_all"`
@@ -125,13 +126,18 @@ func (s *Snapshot) parseMessage(mid int64, cid string, sender, created, ct int64
 	}
 
 	var text string
+	var card *WorkCard
 	switch ct {
 	case CTText:
 		text = sqlitex.Str(content["text"])
 	case CTImage:
 		text = "[图片]"
-	case CTVoice:
-		text = "[语音]"
+	case CTWorkCard:
+		if card = parseWorkCard(content); card != nil {
+			text = card.Text()
+		} else {
+			text = "[语音]"
+		}
 	case CTFile:
 		text = "[文件]"
 	case CTRichText, 1201, 1202:
@@ -151,10 +157,13 @@ func (s *Snapshot) parseMessage(mid int64, cid string, sender, created, ct int64
 	m := &Message{
 		ID: mid, CID: cid, SenderID: sender, ContentType: ct,
 		Text: cleanText(text), CreatedAt: created, CreatedAtStr: FormatTS(created),
-		RecallStatus: recall, AtIDs: map[string]string{},
+		RecallStatus: recall, AtIDs: map[string]string{}, Card: card,
 	}
 	if n, ok := ContentTypeNames[ct]; ok {
 		m.ContentTypeName = n
+		if ct == CTWorkCard && text == "[语音]" {
+			m.ContentTypeName = "语音"
+		}
 	} else {
 		m.ContentTypeName = "未知(" + strconv.FormatInt(ct, 10) + ")"
 	}

@@ -209,6 +209,39 @@ func (s *Server) buildTools() []Tool {
 			},
 		},
 		{
+			Name: "dingtalk_unread", Title: "未读消息", ReadOnly: true,
+			Description: "列出有未读消息的会话（@我的、单聊优先），并附上每个会话最近的未读消息原文。" +
+				"用于「我错过了什么」「有哪些消息还没看」：找出需要我处理或回复的，其余简要概括。",
+			Schema: obj(map[string]any{
+				"max_messages": prop("integer", "每个会话最多附上几条未读消息，默认 20"),
+				"refresh":      pRefresh,
+			}),
+			Run: func(ctx context.Context, x map[string]any) (string, error) {
+				convs, err := a.Unread(num(x, "max_messages", 20), boolean(x, "refresh", true))
+				if err != nil {
+					return "", err
+				}
+				return analysis.FormatUnread(convs, 300), nil
+			},
+		},
+		{
+			Name: "dingtalk_work_reports", Title: "工作日志", ReadOnly: true,
+			Description: "读取我收到的钉钉「日志」（下属/同事提交给我的日报、周报等），含每一项填写内容。" +
+				"不传日期时默认最近 7 天；可按提交人姓名过滤。适合汇总团队进展、查看某人最近在做什么。",
+			Schema: obj(periodProps(map[string]any{
+				"author": prop("string", "只看某个提交人（姓名包含即可，可选）"),
+				"limit":  prop("integer", "最多返回几份，默认 30"),
+			})),
+			Run: func(ctx context.Context, x map[string]any) (string, error) {
+				res, err := a.WorkReports(str(x, "date"), str(x, "from"), str(x, "to"), str(x, "author"),
+					num(x, "limit", 30), boolean(x, "refresh", true))
+				if err != nil {
+					return "", err
+				}
+				return analysis.FormatWorkReports(res.Period, res.Reports, 600), nil
+			},
+		},
+		{
 			Name: "dingtalk_calendar", Title: "日程", ReadOnly: true,
 			Description: "读取钉钉日历：某天/区间内的会议（时间、会议室/地点、组织者、是否视频会议、我是否回复邀请、备注——" +
 				"有时含 AI 会议概要）、审批/流程待办、AI听记、Teambition任务。查明天或下周的安排时传对应日期。" +

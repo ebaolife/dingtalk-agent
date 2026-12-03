@@ -102,6 +102,8 @@ func (s *Server) routes(mcp http.Handler) {
 	m.HandleFunc("GET /api/agent/digest", s.apiAgentDigest)
 	m.HandleFunc("GET /api/agent/messages", s.apiAgentMessages)
 	m.HandleFunc("GET /api/agent/calendar", s.apiAgentCalendar)
+	m.HandleFunc("GET /api/agent/work-reports", s.apiWorkReports)
+	m.HandleFunc("GET /api/agent/unread", s.apiUnread)
 	m.HandleFunc("GET /api/agent/summary", s.apiGetSummary)
 	m.HandleFunc("PUT /api/agent/summary", s.apiPutSummary)
 	m.HandleFunc("POST /api/agent/summary", s.apiPutSummary)
@@ -548,6 +550,8 @@ func (s *Server) apiAgentIndex(w http.ResponseWriter, r *http.Request) {
 			{"method": "GET", "path": "/api/agent/digest?date=&from=&to=&scope=all|involved&max_chars=60000&format=markdown|json&refresh=", "desc": "conversation-grouped message digest for LLM summarization"},
 			{"method": "GET", "path": "/api/agent/messages?cid=&date=&from=&to=&limit=", "desc": "full messages of one conversation in a period"},
 			{"method": "GET", "path": "/api/agent/calendar?date=&from=&to=&include_closed=", "desc": "calendar entries: meetings (room, organizer, my response), approval todos, AI minutes"},
+			{"method": "GET", "path": "/api/agent/unread?max_messages=", "desc": "conversations with unread messages (@me and single chats first) with their newest unread messages"},
+			{"method": "GET", "path": "/api/agent/work-reports?date=&from=&to=&author=&limit=", "desc": "日志 reports (daily/weekly) others submitted to me, with every form field; defaults to the last 7 days"},
 			{"method": "GET", "path": "/api/search?q=&from=&to=&cid=&limit=", "desc": "keyword search"},
 			{"method": "GET", "path": "/api/conversations?keyword=&type=single|group", "desc": "list conversations"},
 			{"method": "GET|PUT", "path": "/api/agent/summary?date=", "desc": "read / save the daily summary {date, summary(markdown), focus[]}"},
@@ -636,6 +640,30 @@ func (s *Server) apiAgentCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, res)
+}
+
+func (s *Server) apiWorkReports(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	res, err := s.a.WorkReports(q.Get("date"), q.Get("from"), q.Get("to"), q.Get("author"),
+		qInt(r, "limit", 500, 1, 2000), qBool(r, "refresh"))
+	if err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, res)
+}
+
+func (s *Server) apiUnread(w http.ResponseWriter, r *http.Request) {
+	convs, err := s.a.Unread(qInt(r, "max_messages", 20, 1, 200), qBool(r, "refresh"))
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	var total int64
+	for _, c := range convs {
+		total += c.Unread
+	}
+	writeJSON(w, 200, map[string]any{"conversations": convs, "total": total})
 }
 
 func dateKeyFrom(r *http.Request, date string) (string, error) {

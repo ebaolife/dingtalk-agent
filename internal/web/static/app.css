@@ -163,8 +163,15 @@ select.input { padding-right: 6px; }
 .conv-row { display: flex; align-items: center; gap: 6px; }
 .conv-title { flex: 1; min-width: 0; font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv-time { flex: none; font-size: 11px; color: var(--text-3); }
-.conv-preview { margin-top: 3px; font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-preview { flex: 1; min-width: 0; margin-top: 3px; font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv-pin { width: 12px; height: 12px; color: var(--text-3); flex: none; }
+.conv-unread { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.seg-num { font-style: normal; margin-left: 4px; font-size: 10px; color: var(--danger); font-variant-numeric: tabular-nums; }
+.unread-banner { display: flex; align-items: center; gap: 10px; margin: 6px 8px 8px; padding: 10px 12px; border-radius: var(--radius); background: var(--primary-weak); font-size: 12px; color: var(--text-2); }
+.unread-banner > div { flex: 1; min-width: 0; line-height: 1.5; white-space: nowrap; }
+.unread-banner .btn { flex: none; }
+.unread-banner b { color: var(--text); font-variant-numeric: tabular-nums; }
+.unread-banner span { display: block; font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
 .conv-count { font-size: 11px; color: var(--text-3); padding: 4px 10px 8px; }
 
 .chat-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--chat-bg); }
@@ -214,6 +221,8 @@ a.file-card:hover { border-color: var(--primary); }
 .mini-card .mc-head { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 12px; color: var(--text-2); border-bottom: 1px solid var(--divider); }
 .mini-card .mc-head svg { width: 14px; height: 14px; color: var(--primary); }
 .mini-card .mc-body { padding: 10px 12px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; max-height: 220px; overflow: hidden; }
+.mini-card.mc-full { width: min(480px, 100%); }
+.mini-card.mc-full .mc-body { max-height: none; }
 
 .chat-empty { flex: 1; display: grid; place-items: center; color: var(--text-3); text-align: center; }
 .chat-empty .big { width: 96px; height: 96px; border-radius: 28px; background: var(--primary-weak); color: var(--primary); display: grid; place-items: center; margin: 0 auto 16px; }
@@ -618,3 +627,22 @@ details.weekly[open] .weekly-chev { transform: rotate(90deg); }
   .ai-row.user { max-width: 90%; }
   #chatAskAI { display: none; }
 }
+
+/* ---------------------------------------------------------------- reports */
+.rep-authors { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 18px; }
+.rep-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); font-size: 12px; color: var(--text-2); text-decoration: none; transition: color .12s, background .12s; }
+.rep-chip span { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rep-chip:hover { color: var(--text); }
+.rep-chip.active { background: var(--primary); color: #fff; }
+.rep-chip.active span { color: rgba(255, 255, 255, .8); }
+.rep-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.rep-day h2 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 22px 0 10px; }
+.rep-day:first-child h2 { margin-top: 0; }
+.rep-card { padding: 16px 18px 6px; margin-bottom: 12px; }
+.rep-card header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.rep-who { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rep-who b { font-size: 14px; font-weight: 600; }
+.rep-who span { font-size: 12px; color: var(--text-3); }
+.rep-field { padding: 10px 0; border-top: 1px solid var(--divider); }
+.rep-k { font-size: 12px; font-weight: 600; color: var(--primary); margin-bottom: 4px; }
+.rep-v { font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }

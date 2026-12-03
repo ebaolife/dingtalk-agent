@@ -16,17 +16,18 @@ and expose it to AI agents via REST and MCP for daily summaries and auto-generat
 
 | 模块 | 说明 |
 |---|---|
-| 消息 | 浏览全部单聊、群聊和项目群，支持图片（优先显示原图，可缩放）、文件、引用、富文本和 @ 高亮 |
+| 消息 | 浏览全部单聊、群聊和项目群，支持图片（优先显示原图，可缩放）、文件、引用、富文本和 @ 高亮；日志、公告、考勤等工作通知卡片显示完整内容；「未读」分类集中列出有未读消息的会话，可一键让 AI 找出需要处理和回复的 |
 | AI 对话 | 和 AI 讨论你的工作：可以 @ 某人或某群，AI 会结合他们的聊天记录回答，也能自己查找消息、日程和待办，帮你分析、起草回复、记下待办 |
 | 工作台 | 每日统计（消息量、互动的人、参与的群和项目、会议、待我回复）、AI 日报和周报（可一键生成）、日程时间线、@我的消息 |
 | 待办 | AI 提取或手动添加的待办（todo）与待跟踪（follow_up）事项，支持优先级、截止日期，可跳回来源会话；AI 判断已完成的事项会提示你确认 |
+| 日志 | 下属和同事提交给你的钉钉「日志」（日报、周报等），按日期和提交人查看每一项填写内容，可一键让 AI 汇总；日报中也会归纳团队日志 |
 | 日程 | 钉钉日历月视图：会议、会议室、组织者、审批待办、AI 听记、请假 |
 | 搜索 | 全量关键字搜索，可限定会话和时间范围 |
 | 导出 | 按会话导出 JSON（含图片和文件附件），便于交给 AI 分析 |
 | 设置 | AI 助手（模型接口、自动生成时间）、自动同步频率、Agent 接入信息、检查更新 |
 | 桌面窗口 | Windows 上双击即以独立窗口打开（无需浏览器），关闭窗口后缩到托盘继续运行 |
 | 自动升级 | 发现 GitHub 上的新版本时提示，确认后自动下载、校验、替换并重启 |
-| Agent 接口 | REST API 和 MCP（HTTP / stdio），提供 12 个工具和 2 个提示词模板 |
+| Agent 接口 | REST API 和 MCP（HTTP / stdio），提供 14 个工具和 2 个提示词模板 |
 
 支持浅色和深色主题（默认跟随系统）。
 
@@ -257,6 +258,8 @@ claude mcp add dingtalk -- /path/to/dingtalk-agent mcp
 | `dingtalk_daily_digest` | 按会话分组、按重要程度排序的消息全文（Markdown），用于大模型总结 |
 | `dingtalk_get_messages` | 读取单个会话在某段时间内的全部消息 |
 | `dingtalk_calendar` | 日程：会议（时间、会议室、组织者、是否回复邀请、备注）、审批待办、AI 听记、请假 |
+| `dingtalk_unread` | 未读消息速览：有未读的会话（@我、单聊优先）及最近的未读消息 |
+| `dingtalk_work_reports` | 收到的工作日志（日报、周报），含每一项填写内容；默认最近 7 天，可按提交人过滤 |
 | `dingtalk_search` | 关键字搜索 |
 | `dingtalk_list_conversations` | 会话列表 |
 | `dingtalk_sync` | 立即同步 |
@@ -279,6 +282,8 @@ GET    /api/agent/report?date=today          结构化统计
 GET    /api/agent/digest?date=today&scope=all|involved&format=markdown|json
 GET    /api/agent/messages?cid=<cid>&date=today
 GET    /api/agent/calendar?from=2026-11-01&to=2026-11-30&include_closed=1
+GET    /api/agent/unread?max_messages=20               未读消息速览
+GET    /api/agent/work-reports?from=2026-11-01&to=2026-11-30&author=王   收到的工作日志
 GET    /api/search?q=关键字&from=&to=&cid=
 GET    /api/agent/summary?date=today
 PUT    /api/agent/summary                    {"date":"2026-11-19","summary":"<markdown>","focus":["..."]}

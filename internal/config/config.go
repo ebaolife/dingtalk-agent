@@ -483,6 +483,9 @@ func (c *Config) ResolveAccount(check KeyChecker) error {
 		dir = accts[0].Dir
 		if len(accts) > 1 {
 			slog.Warn("multiple DingTalk accounts found, using most recent", "dir", dir)
+			for _, a := range accts {
+				slog.Info("dingtalk account candidate", "dir", a.DirName, "modified", a.Modified.Format(time.DateTime))
+			}
 		}
 	}
 	uid := c.UID()

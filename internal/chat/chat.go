@@ -35,7 +35,7 @@ const (
 var toolNames = []string{
 	"dingtalk_list_conversations", "dingtalk_get_messages", "dingtalk_search", "dingtalk_daily_report",
 	"dingtalk_daily_digest", "dingtalk_calendar", "dingtalk_get_summary", "dingtalk_list_todos",
-	"dingtalk_add_todos", "dingtalk_update_todo",
+	"dingtalk_add_todos", "dingtalk_update_todo", "dingtalk_work_reports", "dingtalk_unread",
 }
 
 // Event is streamed to the client while answering.
@@ -278,7 +278,7 @@ func (s *Service) systemPrompt(snap *store.Snapshot, tools bool) string {
 	b.WriteString("- 用户 @ 的人或群，其近期聊天记录附在消息开头的「引用资料」中，优先使用。\n")
 	if tools {
 		b.WriteString("- 资料不足时调用工具查询：按名称查会话用 dingtalk_list_conversations，读某个会话的消息用 dingtalk_get_messages，" +
-			"关键字查找用 dingtalk_search，某天或某段时间的整体情况用 dingtalk_daily_report / dingtalk_daily_digest，日程用 dingtalk_calendar，待办用 dingtalk_list_todos。\n")
+			"关键字查找用 dingtalk_search，某天或某段时间的整体情况用 dingtalk_daily_report / dingtalk_daily_digest，日程用 dingtalk_calendar，下属或同事提交的日报周报用 dingtalk_work_reports，未读消息用 dingtalk_unread，待办用 dingtalk_list_todos。\n")
 		b.WriteString("- 用户要求记下待办或需要跟踪的事时，调用 dingtalk_add_todos 写入，并说明写入了哪些事项；不要未经要求就写入。\n")
 		b.WriteString("- 用户问某个问题以前是怎么解决的、某件事的来龙去脉、谁熟悉某方面、某个文件或链接在哪时，把聊天记录当作知识库来查：" +
 			"用 dingtalk_search 在全部历史中搜索（不限日期），换几个关键词多搜几次（同义词、报错信息里的关键片段、产品或模块名、较短的词）；" +
@@ -630,6 +630,13 @@ func describeCall(snap *store.Snapshot, name, rawArgs string) string {
 			return "查找会话：" + k
 		}
 		return "列出会话"
+	case "dingtalk_unread":
+		return "查看未读消息"
+	case "dingtalk_work_reports":
+		if a := get("author"); a != "" {
+			return with("查看" + a + "的工作日志")
+		}
+		return with("查看收到的工作日志")
 	case "dingtalk_get_messages":
 		return with("读取" + conv + "的消息")
 	case "dingtalk_search":
