@@ -29,6 +29,10 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      # macOS builds without cgo (no window) must keep compiling too.
+      - name: Build macOS without cgo
+        if: runner.os == 'Linux'
+        run: GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null .
 
   build:
     name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
@@ -40,8 +44,6 @@ jobs:
         include:
           - { goos: windows, goarch: amd64 }
           - { goos: windows, goarch: arm64 }
-          - { goos: darwin, goarch: arm64 }
-          - { goos: darwin, goarch: amd64 }
     env:
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}
@@ -64,30 +66,21 @@ jobs:
             echo "value=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
 
-      # Each platform ships as an archive holding the program plus license
-      # files: .zip for Windows (a bare .exe download tends to be flagged by
-      # browsers and security software), .tar.gz for macOS so the executable
-      # bit survives the download.
+      # Windows ships as a .zip holding the program plus license files (a bare
+      # .exe download tends to be flagged by browsers and security software).
       - name: Build
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           name="dingtalk-agent-${GOOS}-${GOARCH}"
-          bin="dingtalk-agent"
-          if [[ "$GOOS" == "windows" ]]; then bin="dingtalk-agent.exe"; fi
+          bin="dingtalk-agent.exe"
           mkdir -p dist "build/${name}"
-          ldflags="-s -w -X main.version=${VERSION}"
           # GUI subsystem: double-clicking opens the window without a console
           # flashing up; terminal use attaches to the console (desktop.Prepare).
-          if [[ "$GOOS" == "windows" ]]; then ldflags="$ldflags -H windowsgui"; fi
-          go build -trimpath -ldflags "$ldflags" -o "build/${name}/${bin}" .
+          go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -H windowsgui" -o "build/${name}/${bin}" .
           cp LICENSE THIRD_PARTY_NOTICES.md README.md "build/${name}/"
-          if [[ "$GOOS" == "windows" ]]; then
-            (cd build && zip -r -9 "../dist/${name}.zip" "${name}")
-          else
-            tar -C build -czf "dist/${name}.tar.gz" "${name}"
-          fi
+          (cd build && zip -r -9 "../dist/${name}.zip" "${name}")
           ls -l dist
 
       - uses: actions/upload-artifact@v7
@@ -96,10 +89,96 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # macOS needs cgo (Cocoa/WebKit window), so it builds on a Mac. Each
+  # architecture ships twice:
+  #   dingtalk-agent-darwin-<arch>-app.zip  the desktop app (dingtalk-agent.app)
+  #   dingtalk-agent-darwin-<arch>.tar.gz   the bare program for terminal use
+  # Both are signed with the project's self-signed certificate (secrets
+  # MACOS_SIGN_P12 / MACOS_SIGN_PASSWORD). It is not an Apple identity, so
+  # Gatekeeper still asks once, but macOS identifies the app by bundle ID +
+  # certificate: Full Disk Access granted once survives updates. Without the
+  # secrets (pull requests from forks) the build is signed ad hoc.
+  build-macos:
+    name: Build (darwin/${{ matrix.goarch }})
+    needs: test
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        goarch: [arm64, amd64]
+    env:
+      GOARCH: ${{ matrix.goarch }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import signing certificate
+        env:
+          P12: ${{ secrets.MACOS_SIGN_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+        run: |
+          if [[ -z "$P12" ]]; then
+            echo "::warning::MACOS_SIGN_P12 is not set: signing ad hoc"
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/sign.keychain-db"
+          kcpass="$(openssl rand -hex 16)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/sign.p12"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpass" "$kc" > /dev/null
+          rm "$RUNNER_TEMP/sign.p12"
+          echo "SIGN_IDENTITY=dingtalk-agent self-signed" >> "$GITHUB_ENV"
+          echo "SIGN_KEYCHAIN=$kc" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          name="dingtalk-agent-darwin-${GOARCH}"
+          mkdir -p dist "build/${name}"
+          scripts/build-macos-app.sh "$VERSION" "$GOARCH" build
+          ditto -c -k --norsrc --noextattr --noqtn --keepParent build/dingtalk-agent.app "dist/${name}-app.zip"
+
+          # The terminal build is the same program, signed on its own.
+          cp build/dingtalk-agent.app/Contents/MacOS/dingtalk-agent "build/${name}/dingtalk-agent"
+          codesign --force --sign "${SIGN_IDENTITY:--}" ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} \
+            --identifier io.github.qqshow.dingtalk-agent "build/${name}/dingtalk-agent"
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md "build/${name}/"
+          tar -C build -czf "dist/${name}.tar.gz" "${name}"
+          ls -l dist
+
+      - name: Check the build runs
+        run: |
+          if [[ "$GOARCH" == "$(go env GOHOSTARCH)" ]]; then
+            build/dingtalk-agent.app/Contents/MacOS/dingtalk-agent version
+          fi
+          codesign --verify --strict build/dingtalk-agent.app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dingtalk-agent-darwin-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: Release
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

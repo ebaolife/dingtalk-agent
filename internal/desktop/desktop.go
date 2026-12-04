@@ -1,9 +1,12 @@
 // Package desktop shows the web UI in a native window with a tray icon, so
 // the program can be used like a desktop app instead of through a browser.
 //
-// Only Windows is supported (WebView2 + notification-area icon); on other
-// systems Supported reports false and the program keeps serving the web UI.
+// Windows uses WebView2 with a notification-area icon; macOS (cgo builds)
+// uses WKWebView with a menu bar icon. Elsewhere Supported reports false and
+// the program keeps serving the web UI.
 package desktop
+
+import "fmt"
 
 // Options configures Run.
 type Options struct {
@@ -58,3 +61,41 @@ const themeJS = `(function(){
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();`
+
+func isReady(ready <-chan struct{}) bool {
+	if ready == nil {
+		return true
+	}
+	select {
+	case <-ready:
+		return true
+	default:
+		return false
+	}
+}
+
+func waitReady(ready <-chan struct{}) {
+	if ready != nil {
+		<-ready
+	}
+}
+
+// Page background colors of the light and dark themes (app.css --bg).
+var (
+	lightBG = [3]int{0xf2, 0xf3, 0xf5}
+	darkBG  = [3]int{0x13, 0x14, 0x16}
+)
+
+// loadingHTML is shown while the server is still starting.
+func loadingHTML(dark bool, bg [3]int) string {
+	fg := "#6b7280"
+	if dark {
+		fg = "#8a8f98"
+	}
+	return fmt.Sprintf(`<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%%;background:rgb(%d,%d,%d);color:%s;font:14px -apple-system,"PingFang SC","Microsoft YaHei UI","Segoe UI",sans-serif}
+body{display:flex;align-items:center;justify-content:center;gap:10px;user-select:none;-webkit-user-select:none}
+.s{width:18px;height:18px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%%;animation:r .8s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+</style></head><body><div class="s"></div>正在启动…</body></html>`, bg[0], bg[1], bg[2], fg)
+}

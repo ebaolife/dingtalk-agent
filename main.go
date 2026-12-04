@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -36,8 +37,9 @@ import (
 // builds report "dev" and are never prompted to update.
 var version = "dev"
 
-// guiMode: started by double-clicking (Windows) — the web UI is shown in a
-// native window with a tray icon and there is no console for messages.
+// guiMode: started by double-clicking (Windows) or opened as an app (macOS)
+// — the web UI is shown in a native window with a tray / menu bar icon and
+// there is no console for messages.
 var guiMode bool
 
 const appTitle = "钉钉助手"
@@ -59,7 +61,7 @@ const usage = `dingtalk-agent %s — 钉钉聊天记录（V2/V3）解密 / 浏�
 
 func main() {
 	detached := desktop.Prepare() // before anything is printed
-	args := os.Args[1:]
+	args := withoutPSN(os.Args[1:])
 	cmd := "serve"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
@@ -79,7 +81,7 @@ func main() {
 	to := fs.String("to", "", "区间结束日期（report/digest）")
 	scope := fs.String("scope", "all", "digest 范围: all | involved")
 	verbose := fs.Bool("v", false, "输出调试日志")
-	noWindow := fs.Bool("no-window", false, "双击启动时不打开窗口和托盘图标，只在后台运行（Windows）")
+	noWindow := fs.Bool("no-window", false, "双击启动时不打开窗口和托盘 / 菜单栏图标，只在后台运行（Windows、macOS）")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), usage, version)
 		fs.PrintDefaults()
@@ -370,6 +372,18 @@ func runMCP(ctx context.Context, a *app.App) {
 	}
 }
 
+// withoutPSN drops the -psn_<n>_<n> argument macOS adds when some
+// launchers open an app bundle; flag parsing would reject it.
+func withoutPSN(args []string) []string {
+	out := args[:0:0]
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-psn_") {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 func printJSON(v any) {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
@@ -380,6 +394,9 @@ func printJSON(v any) {
 func fatal(err error) {
 	if guiMode {
 		slog.Error("fatal", "err", err)
+		if errors.Is(err, config.ErrNoPermission) && runtime.GOOS == "darwin" {
+			desktop.RequestFullDiskAccess()
+		}
 		desktop.MessageBox(appTitle+" - 无法启动", err.Error(), true)
 		os.Exit(1)
 	}

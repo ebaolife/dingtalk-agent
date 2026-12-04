@@ -5,6 +5,7 @@
 /dingtalk-agent
 /dingtalk-agent.exe
 /dist/
+/build/
 *.exe
 *.test
 *.out

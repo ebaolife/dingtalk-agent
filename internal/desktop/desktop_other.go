@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !(darwin && cgo)
 
 package desktop
 
@@ -17,6 +17,9 @@ func AllowForeground()   {}
 func OpenBrowser(string) {}
 func Show()              {}
 func Quit()              {}
+
+// RequestFullDiskAccess is macOS only.
+func RequestFullDiskAccess() {}
 
 // Run is not supported here; it returns immediately.
 func Run(Options) {}

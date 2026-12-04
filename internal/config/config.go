@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -225,8 +226,22 @@ func (c *Config) SetAccount(dir, uid string) error {
 func (c *Config) DecryptedDir() string { return filepath.Join(c.DataDir, "decrypted") }
 func (c *Config) ExportDir() string    { return filepath.Join(c.DataDir, "exports") }
 func (c *Config) AgentDBPath() string  { return filepath.Join(c.DataDir, "agent.db") }
-func (c *Config) StatePath() string    { return filepath.Join(c.DataDir, "sync_state.json") }
-func (c *Config) configPath() string   { return filepath.Join(c.DataDir, "config.json") }
+
+// appSupportDir returns the data directory for an executable inside a macOS
+// .app bundle, or "" for any other executable.
+func appSupportDir(exe string) string {
+	if !strings.Contains(exe, ".app/Contents/MacOS/") {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "Library", "Application Support", "dingtalk-agent")
+}
+
+func (c *Config) StatePath() string  { return filepath.Join(c.DataDir, "sync_state.json") }
+func (c *Config) configPath() string { return filepath.Join(c.DataDir, "config.json") }
 
 // EncryptedDB is the DingTalk client's (encrypted) message database.
 func (c *Config) EncryptedDB() string {
@@ -234,9 +249,15 @@ func (c *Config) EncryptedDB() string {
 }
 
 // DefaultDataDir returns <exe dir>/data, or ./data when running via `go run`.
+// A macOS app bundle keeps its data in ~/Library/Application Support instead:
+// the bundle must stay unmodified (code signature), and an app opened from
+// Downloads runs from a read-only, randomized location.
 func DefaultDataDir() string {
 	exe, err := os.Executable()
 	if err == nil {
+		if d := appSupportDir(exe); d != "" {
+			return d
+		}
 		dir := filepath.Dir(exe)
 		tmp := os.TempDir()
 		if !strings.HasPrefix(strings.ToLower(dir), strings.ToLower(tmp)) &&
@@ -426,6 +447,17 @@ func DiscoverAccounts() []Account {
 	return out
 }
 
+// searchDenied reports whether a DingTalk data folder exists but may not be
+// read, so "no account found" would be misleading.
+func searchDenied() bool {
+	for _, base := range SearchBases() {
+		if _, err := os.ReadDir(base); errors.Is(err, fs.ErrPermission) {
+			return true
+		}
+	}
+	return false
+}
+
 // AccountVersion returns "v3" / "v2" for an account directory name, or "".
 func AccountVersion(dirName string) string {
 	n := strings.ToLower(filepath.Base(filepath.Clean(dirName)))
@@ -547,10 +579,32 @@ type KeyChecker func(accountDir, uid string) bool
 // ResolveAccount makes sure DingTalkDir and UID are set and valid. When the
 // configured UID does not decrypt the database it searches the client logs
 // for the real one and persists it.
+// ErrNoPermission means the OS denied reading DingTalk's data (macOS privacy
+// protection of other apps' containers).
+var ErrNoPermission = errors.New("没有权限读取钉钉的数据。macOS 需要允许本程序访问其他 App 的数据：" +
+	"请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中添加「钉钉助手」（可以从访达直接拖进列表）并打开开关，然后重新打开本程序。" +
+	"在终端里运行时，改为给该终端授权")
+
+// checkReadable distinguishes "not allowed to read" from a wrong UID, which
+// would otherwise look the same (the key check just fails).
+func checkReadable(dir string) error {
+	f, err := os.Open(filepath.Join(dir, "DBFiles", "dingtalk.db"))
+	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return ErrNoPermission
+		}
+		return nil // missing files are reported by the caller
+	}
+	return f.Close()
+}
+
 func (c *Config) ResolveAccount(check KeyChecker) error {
 	dir := c.DingTalkDir()
 	if dir == "" {
 		accts := DiscoverAccounts()
+		if len(accts) == 0 && searchDenied() {
+			return ErrNoPermission
+		}
 		if len(accts) == 0 {
 			return errors.New("no DingTalk account found (looked for *_v3 or *_v2/DBFiles/dingtalk.db); " +
 				"open the DingTalk desktop client once, or set dingtalk_dir in data/config.json")
@@ -562,6 +616,9 @@ func (c *Config) ResolveAccount(check KeyChecker) error {
 				slog.Info("dingtalk account candidate", "dir", a.DirName, "modified", a.Modified.Format(time.DateTime))
 			}
 		}
+	}
+	if err := checkReadable(dir); err != nil {
+		return err
 	}
 	uid := c.UID()
 	if uid != "" && check(dir, uid) {

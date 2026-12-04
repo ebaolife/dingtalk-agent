@@ -178,6 +178,9 @@ func OpenBrowser(url string) {
 	}
 }
 
+// RequestFullDiskAccess is macOS only.
+func RequestFullDiskAccess() {}
+
 // AllowForeground lets any process (the running instance) bring its window
 // to the front; called by a second instance just before asking it to.
 func AllowForeground() { pAllowSetForegroundWindow.Call(^uintptr(0)) } // ASFW_ANY
@@ -304,7 +307,7 @@ func windowLoop() {
 	if wv == nil {
 		slog.Warn("WebView2 is not available, opening the browser instead")
 		noWebView.Store(true)
-		go func() { waitReady(); OpenBrowser(opts.URL) }()
+		go func() { waitReady(opts.Ready); OpenBrowser(opts.URL) }()
 		return
 	}
 	handle := uintptr(wv.Window())
@@ -320,13 +323,13 @@ func windowLoop() {
 	})
 	wv.Init(openExternalJS)
 	wv.Init(themeJS)
-	if isReady() {
+	if isReady(opts.Ready) {
 		wv.Navigate(opts.URL)
 	} else {
 		// The server is still starting: show a loading page right away.
 		wv.SetHtml(loadingHTML(dark, bg))
 		go func() {
-			waitReady()
+			waitReady(opts.Ready)
 			wv.Dispatch(func() { wv.Navigate(opts.URL) })
 		}()
 	}
@@ -559,29 +562,6 @@ func systemDark() bool {
 
 // ---- startup appearance ------------------------------------------------------
 
-func isReady() bool {
-	if opts.Ready == nil {
-		return true
-	}
-	select {
-	case <-opts.Ready:
-		return true
-	default:
-		return false
-	}
-}
-
-func waitReady() {
-	if opts.Ready != nil {
-		<-opts.Ready
-	}
-}
-
-var (
-	lightBG = [3]int{0xf2, 0xf3, 0xf5}
-	darkBG  = [3]int{0x13, 0x14, 0x16}
-)
-
 // startTheme returns the theme to paint before the page reports its own:
 // the last page theme, else the Windows app theme.
 func startTheme() (bool, [3]int) {
@@ -607,19 +587,6 @@ func rememberTheme(dark bool, c [3]int) {
 	if changed {
 		saveState()
 	}
-}
-
-func loadingHTML(dark bool, bg [3]int) string {
-	fg := "#6b7280"
-	if dark {
-		fg = "#8a8f98"
-	}
-	return fmt.Sprintf(`<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;height:100%%;background:rgb(%d,%d,%d);color:%s;font:14px "Microsoft YaHei UI","Segoe UI",sans-serif}
-body{display:flex;align-items:center;justify-content:center;gap:10px;user-select:none}
-.s{width:18px;height:18px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%%;animation:r .8s linear infinite}
-@keyframes r{to{transform:rotate(360deg)}}
-</style></head><body><div class="s"></div>正在启动…</body></html>`, bg[0], bg[1], bg[2], fg)
 }
 
 var (

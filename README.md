@@ -26,7 +26,7 @@ and expose it to AI agents via REST and MCP for daily summaries and auto-generat
 | 搜索 | 全量关键字搜索，可限定会话和时间范围 |
 | 导出 | 按会话导出 JSON（含图片和文件附件），便于交给 AI 分析 |
 | 设置 | AI 助手（模型接口、自动生成时间）、自动同步频率、切换本机登录过的钉钉账号、Agent 接入信息、检查更新 |
-| 桌面窗口 | Windows 上双击即以独立窗口打开（无需浏览器），关闭窗口后缩到托盘继续运行 |
+| 桌面窗口 | Windows 和 macOS 上双击即以独立窗口打开（无需浏览器），关闭窗口后缩到托盘 / 菜单栏继续运行 |
 | 自动升级 | 发现 GitHub 上的新版本时提示，确认后自动下载、校验、替换并重启 |
 | Agent 接口 | REST API 和 MCP（HTTP / stdio），提供 15 个工具和 2 个提示词模板 |
 
@@ -77,8 +77,11 @@ and expose it to AI agents via REST and MCP for daily summaries and auto-generat
 |---|---|
 | Windows（x64） | `dingtalk-agent-windows-amd64.zip` |
 | Windows（ARM） | `dingtalk-agent-windows-arm64.zip` |
-| macOS（Apple 芯片） | `dingtalk-agent-darwin-arm64.tar.gz` |
-| macOS（Intel） | `dingtalk-agent-darwin-amd64.tar.gz` |
+| macOS（Apple 芯片） | `dingtalk-agent-darwin-arm64-app.zip`（桌面应用，推荐） |
+| macOS（Intel） | `dingtalk-agent-darwin-amd64-app.zip`（桌面应用，推荐） |
+| macOS 命令行版 | `dingtalk-agent-darwin-arm64.tar.gz` / `dingtalk-agent-darwin-amd64.tar.gz` |
+
+不清楚自己的 Mac 是哪种芯片：点左上角苹果菜单 →「关于本机」，「芯片」一栏写着 Apple M1 / M2 等就是 Apple 芯片，写着 Intel 就是 Intel。
 
 也可以用 Go 安装（需要 Go 1.26+）：`go install github.com/qqshow/dingtalk-agent@latest`
 
@@ -100,33 +103,44 @@ and expose it to AI agents via REST and MCP for daily summaries and auto-generat
 
 ### macOS
 
-1. 解压，并去掉浏览器下载时附加的隔离标记（程序没有 Apple 签名，不去掉会被系统拦截）：
+1. 解压 zip，把 `dingtalk-agent.app` 拖到「应用程序」文件夹。
 
-   ```bash
-   tar -xzf dingtalk-agent-darwin-arm64.tar.gz
-   cd dingtalk-agent-darwin-arm64
-   xattr -d com.apple.quarantine dingtalk-agent
-   ```
+2. **第一次打开**：程序没有 Apple 开发者签名，直接双击会提示"无法验证开发者"或"已损坏"。任选一种方式放行，只需要做一次：
+   - 先双击一次（会被拦下），然后打开 **系统设置 → 隐私与安全性**，在页面下方点「仍要打开」
+   - 或者在终端执行：`xattr -dr com.apple.quarantine /Applications/dingtalk-agent.app`，之后就能正常双击打开
 
-2. 给终端授予「完全磁盘访问权限」。钉钉的数据在它自己的沙盒容器里，macOS 默认不允许其他程序读取：
+3. **授予「完全磁盘访问权限」**：钉钉的数据在它自己的沙盒容器里，macOS 默认不允许其他程序读取。
+   第一次打开时程序会提示没有权限，同时自动打开 **系统设置 → 隐私与安全性 → 完全磁盘访问权限**，并在访达里选中「钉钉助手」。
+   把它**拖进列表并打开开关**（列表里没有它时，也可以点「+」添加），然后重新打开程序。
+   授权一次即可，以后自动升级不需要重新授权。
 
-   打开 **系统设置 → 隐私与安全性 → 完全磁盘访问权限**，添加并打开你使用的终端（终端、iTerm 等），然后**完全退出并重新打开终端**。
+之后程序以独立窗口打开，Dock 里显示「钉钉助手」，屏幕右上角的菜单栏里会出现一个对话气泡图标：
 
-3. 运行：
+- **关闭窗口**：程序在菜单栏继续运行，定时同步和 AI 日报 / 周报照常进行
+- **点 Dock 图标或菜单栏图标里的「打开主界面」**：重新打开窗口；菜单栏图标还可以「在浏览器中打开」或「退出」
+- **⌘Q**：完全退出
+- 窗口大小和位置会被记住；数据保存在 `~/Library/Application Support/dingtalk-agent/`
 
-   ```bash
-   ./dingtalk-agent
-   ```
+#### 命令行版
 
-4. 打开 <http://localhost:8090>
+不需要窗口，或要在终端、脚本里使用时，下载 tar.gz：
 
-如果启动时提示 `no DingTalk V3 account found`，通常是第 2 步的权限没有生效。可以用下面的命令确认，能列出目录就说明权限正常：
+```bash
+tar -xzf dingtalk-agent-darwin-arm64.tar.gz
+cd dingtalk-agent-darwin-arm64
+xattr -d com.apple.quarantine dingtalk-agent   # 去掉下载时附加的隔离标记
+./dingtalk-agent                               # 然后打开 http://localhost:8090
+```
+
+在终端里运行时，读取权限来自终端本身：需要在「完全磁盘访问权限」中添加并打开你使用的终端（终端、iTerm 等），然后**完全退出并重新打开终端**。
+通过 Claude Code 以 stdio 方式启动 MCP 时也是一样，权限来自运行 Claude Code 的那个终端。桌面应用里的程序同样可以在命令行使用：
+`/Applications/dingtalk-agent.app/Contents/MacOS/dingtalk-agent mcp`。
+
+可以用下面的命令确认终端的权限，能列出目录就说明权限正常：
 
 ```bash
 ls ~/Library/Containers/*com.dingtalk.mac/Data
 ```
-
-通过 Claude Code 以 stdio 方式启动 MCP 时，读取权限同样来自运行 Claude Code 的那个终端。
 
 ### 首次启动
 
@@ -156,9 +170,9 @@ dingtalk-agent prompt -date today         输出推荐的每日总结提示词
 | `-host` | `127.0.0.1` | 监听地址。设为 `0.0.0.0` 会把聊天记录暴露到局域网，请谨慎 |
 | `-sync-interval` | `30` | 自动同步间隔（分钟，`0` 表示关闭）。指定后会覆盖网页上的设置 |
 | `-uid` | 自动识别 | 钉钉数字 UID |
-| `-no-window` | | Windows 上双击启动时不打开窗口和托盘图标，只在后台运行 |
+| `-no-window` | | 双击启动时不打开窗口和托盘 / 菜单栏图标，只在后台运行（Windows、macOS） |
 | `-dingtalk-dir` | 自动查找 | 账号目录，以 `<hash>_v3` 或 `<uid>_v2` 结尾 |
-| `-data` | `<程序目录>/data` | 本地数据目录 |
+| `-data` | `<程序目录>/data` | 本地数据目录。macOS 桌面应用默认为 `~/Library/Application Support/dingtalk-agent` |
 
 以上设置也可以写在 `data/config.json`（首次运行时自动生成）：
 
@@ -336,11 +350,17 @@ GET    /api/ai/status                        内置 AI 的运行进度、上次�
 不会。程序只读取钉钉的数据库文件，解密后的副本保存在 `data/decrypted/`，Agent 写回的内容保存在独立的 `data/agent.db`。
 
 **窗口关掉了，程序还在运行吗？**
-在。关闭窗口只是缩到托盘，定时同步和 AI 日报 / 周报会继续。要完全退出，右键托盘图标选「退出」。
+在。关闭窗口只是缩到托盘（macOS 为菜单栏），定时同步和 AI 日报 / 周报会继续。
+要完全退出，Windows 上右键托盘图标选「退出」，macOS 上按 ⌘Q 或在菜单栏图标里选「退出」。
 Windows 11 默认会把新的托盘图标收起来，点任务栏右下角的 `^` 可以找到，也可以把它拖到任务栏上常驻。
 
 **想开机自动启动？**
-按 `Win + R` 输入 `shell:startup` 打开启动文件夹，把 `dingtalk-agent.exe` 的快捷方式放进去即可。
+Windows：按 `Win + R` 输入 `shell:startup` 打开启动文件夹，把 `dingtalk-agent.exe` 的快捷方式放进去即可。
+macOS：在 **系统设置 → 通用 → 登录项** 中点「+」，添加「钉钉助手」。
+
+**macOS 提示"没有权限读取钉钉的数据"？**
+说明「完全磁盘访问权限」没有生效。打开 **系统设置 → 隐私与安全性 → 完全磁盘访问权限**，确认「钉钉助手」在列表里且开关已打开，然后重新打开程序。
+如果它已经在列表里还是提示没有权限（例如之前用过自己编译的版本），选中它点「−」删掉，再重新添加一次。
 
 **怎么升级？**
 程序启动时和每隔 12 小时会检查 GitHub 上的新版本。有新版本时，网页右下角会提示，点"立即升级"后自动完成：
@@ -348,14 +368,17 @@ Windows 11 默认会把新的托盘图标收起来，点任务栏右下角的 `^
 任何一步失败都会保留原来的程序。也可以在 **设置 → 关于** 中手动检查更新，或关闭自动检查。
 自己从源码编译的版本（版本号显示为 `dev`）不会提示升级。
 如果程序放在没有写权限的目录（如 `C:\Program Files`），自动升级会失败，请手动下载替换。
+macOS 桌面应用请先放进「应用程序」文件夹再升级：直接在「下载」文件夹里打开时，系统会把它放在只读的临时位置运行，无法替换。
 
 ## 数据目录
+
+macOS 桌面应用的数据目录是 `~/Library/Application Support/dingtalk-agent/`，其他情况下是程序旁边的 `data/`：
 
 ```
 data/
   config.json        账号、端口、同步频率、AI 助手、是否自动检查更新（自动生成）
-  window.json        窗口大小和位置（Windows 窗口模式）
-  webview/           窗口内嵌浏览器（WebView2）的缓存
+  window.json        窗口状态（窗口模式；macOS 的窗口大小和位置由系统保存）
+  webview/           窗口内嵌浏览器（WebView2）的缓存（Windows）
   decrypted/         解密后的快照（钉钉数据有变化时生成新文件，旧文件自动清理）
   agent.db           日报、周报和待办，建议备份
   ai_state.json      AI 助手的自动运行记录
@@ -382,9 +405,17 @@ data/
 git clone https://github.com/qqshow/dingtalk-agent.git
 cd dingtalk-agent
 go build -ldflags "-s -w -H windowsgui" -o dingtalk-agent.exe .   # Windows（窗口程序，双击不闪控制台）
-go build -ldflags "-s -w" -o dingtalk-agent .                      # Linux / macOS
+go build -ldflags "-s -w" -o dingtalk-agent .                      # Linux / macOS 命令行版
+scripts/build-macos-app.sh dev arm64 build                         # macOS 桌面应用 → build/dingtalk-agent.app
 go test ./...
 ```
+
+macOS 桌面应用通过 cgo 调用系统的 Cocoa / WebKit，需要在 macOS 上编译（装有 Xcode 命令行工具：`xcode-select --install`）。
+`CGO_ENABLED=0` 编译的 macOS 程序没有窗口，只能在终端里使用。
+
+macOS 会把「完全磁盘访问权限」记在应用的签名上。默认的临时签名（ad hoc）每次编译都不同，重新编译后需要重新授权；
+用同一个证书签名则不需要（自签名证书即可），通过 `SIGN_IDENTITY`（证书名称或 SHA-1）和 `SIGN_KEYCHAIN` 传给打包脚本。
+发布版由 CI 用项目的自签名证书签名（仓库 Secret `MACOS_SIGN_P12` / `MACOS_SIGN_PASSWORD`），所以升级后授权依然有效。
 
 Windows 程序的图标和版本信息来自根目录的 `rsrc_windows_*.syso`（`go build` 会自动带上）。更换图标 `internal/desktop/icon.ico` 后重新生成：
 
@@ -398,6 +429,7 @@ go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64,arm64 --out rsrc -
 
 ```
 main.go                 命令行入口
+scripts/                macOS 桌面应用打包脚本
 internal/
   config/   配置、账号目录发现、UID 识别
   decrypt/  V2 / V3 数据库解密（聊天记录与日历）
@@ -408,7 +440,7 @@ internal/
   chat/     AI 对话（@ 人或群、调用数据工具）
   syncer/   定时同步与状态
   update/   检查新版本与自动升级
-  desktop/  Windows 桌面窗口（WebView2）和托盘图标
+  desktop/  桌面窗口：Windows（WebView2 + 托盘图标）、macOS（WKWebView + 菜单栏图标）
   export/   JSON 导出与 zip 打包
   web/      HTTP 服务、REST API、内嵌前端（static/，原生 JS，无构建步骤）
   mcp/      MCP server（工具与提示词，支持 stdio / HTTP）

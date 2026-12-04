@@ -243,6 +243,10 @@ func (u *Updater) supported() (bool, string) {
 	if strings.Contains(lower, "go-build") {
 		return false, "通过 go run 运行时不支持自动升级"
 	}
+	if strings.Contains(exe, "/AppTranslocation/") {
+		// Opened straight from Downloads: macOS runs a read-only copy.
+		return false, "请先把「钉钉助手」移到「应用程序」文件夹，重新打开后再升级"
+	}
 	return true, ""
 }
 
@@ -364,41 +368,20 @@ func (u *Updater) install(ctx context.Context, rel *Release) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(exe)
+	if bundle := appBundle(exe); bundle != "" && u.GOOS == "darwin" {
+		return u.installBundle(ctx, rel, bundle)
+	}
 	name := AssetName(u.GOOS, u.GOARCH)
-	asset, sums := rel.asset(name), rel.asset("SHA256SUMS.txt")
-	if asset == nil {
-		return fmt.Errorf("新版本 %s 中没有适用于 %s/%s 的安装包", rel.Tag, u.GOOS, u.GOARCH)
-	}
-	if sums == nil {
-		return fmt.Errorf("新版本 %s 中没有校验文件 SHA256SUMS.txt", rel.Tag)
-	}
-
-	u.stage("获取校验信息")
-	want, err := u.checksum(ctx, sums.URL, name)
+	archive, err := u.fetch(ctx, rel, name, filepath.Dir(exe))
 	if err != nil {
 		return err
 	}
-
-	u.stage("下载新版本")
-	archive, err := os.CreateTemp(dir, ".dingtalk-agent-download-*")
-	if err != nil {
-		return fmt.Errorf("程序目录不可写，无法自动升级（%v）。请手动下载新版本", err)
-	}
-	defer os.Remove(archive.Name())
-	defer archive.Close()
-	got, err := u.download(ctx, asset, archive)
-	if err != nil {
-		return err
-	}
-	if !strings.EqualFold(got, want) {
-		return fmt.Errorf("安装包校验失败（SHA256 不一致），已取消升级")
-	}
+	defer os.Remove(archive)
 
 	u.stage("解压")
 	newPath := exe + ".new"
 	os.Remove(newPath)
-	if err := extract(archive.Name(), name, binName(u.GOOS), newPath); err != nil {
+	if err := extract(archive, name, binName(u.GOOS), newPath); err != nil {
 		removeRetry(newPath)
 		return err
 	}
@@ -420,6 +403,40 @@ func (u *Updater) install(ctx context.Context, rel *Release) error {
 	}
 	u.set(func(s *Status) { s.Restarting = true; s.Stage = "正在重启" })
 	return nil
+}
+
+// fetch downloads the release asset name into a temporary file in dir and
+// checks it against SHA256SUMS.txt. The caller removes the returned file.
+func (u *Updater) fetch(ctx context.Context, rel *Release, name, dir string) (string, error) {
+	asset, sums := rel.asset(name), rel.asset("SHA256SUMS.txt")
+	if asset == nil {
+		return "", fmt.Errorf("新版本 %s 中没有适用于 %s/%s 的安装包", rel.Tag, u.GOOS, u.GOARCH)
+	}
+	if sums == nil {
+		return "", fmt.Errorf("新版本 %s 中没有校验文件 SHA256SUMS.txt", rel.Tag)
+	}
+
+	u.stage("获取校验信息")
+	want, err := u.checksum(ctx, sums.URL, name)
+	if err != nil {
+		return "", err
+	}
+
+	u.stage("下载新版本")
+	f, err := os.CreateTemp(dir, ".dingtalk-agent-download-*")
+	if err != nil {
+		return "", fmt.Errorf("程序目录不可写，无法自动升级（%v）。请手动下载新版本", err)
+	}
+	got, err := u.download(ctx, asset, f)
+	f.Close()
+	if err == nil && !strings.EqualFold(got, want) {
+		err = errors.New("安装包校验失败（SHA256 不一致），已取消升级")
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
 }
 
 // checksum returns the expected SHA256 of file from a SHA256SUMS.txt.
@@ -650,6 +667,9 @@ func CleanupOld() {
 	}
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real
+	}
+	if bundle := appBundle(exe); bundle != "" {
+		go os.RemoveAll(bundle + ".old")
 	}
 	for _, p := range []string{exe + ".old", exe + ".new"} {
 		if _, err := os.Stat(p); err != nil {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -76,5 +77,25 @@ func TestRememberAccountName(t *testing.T) {
 	reloaded, _ := Load(Overrides{DataDir: c.DataDir})
 	if got := reloaded.AccountName("/y/111_v2"); got != "刘保" {
 		t.Errorf("AccountName = %q, want 刘保 (keyed by dir name)", got)
+	}
+}
+
+func TestCheckReadable(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "DBFiles", "dingtalk.db")
+	os.MkdirAll(filepath.Dir(db), 0o755)
+	if err := checkReadable(dir); err != nil {
+		t.Errorf("missing database should be left to the caller, got %v", err)
+	}
+	os.WriteFile(db, []byte("x"), 0o000)
+	if os.Geteuid() == 0 {
+		t.Skip("root can read anything")
+	}
+	if err := checkReadable(dir); !errors.Is(err, ErrNoPermission) {
+		t.Errorf("unreadable database: got %v, want ErrNoPermission", err)
+	}
+	os.Chmod(db, 0o644)
+	if err := checkReadable(dir); err != nil {
+		t.Errorf("readable database: got %v", err)
 	}
 }

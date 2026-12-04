@@ -33,3 +33,18 @@ func TestDiscoverAccountsFindsMacOSContainer(t *testing.T) {
 		t.Fatalf("DiscoverAccounts() = %+v, want only %s", got, acct)
 	}
 }
+
+func TestAppSupportDir(t *testing.T) {
+	t.Setenv("HOME", "/Users/tester")
+	tests := []struct{ exe, want string }{
+		{"/Applications/dingtalk-agent.app/Contents/MacOS/dingtalk-agent",
+			"/Users/tester/Library/Application Support/dingtalk-agent"},
+		{"/Users/tester/bin/dingtalk-agent", ""},
+		{`C:\\tools\\dingtalk-agent.exe`, ""},
+	}
+	for _, tt := range tests {
+		if got := appSupportDir(tt.exe); got != tt.want {
+			t.Errorf("appSupportDir(%q) = %q, want %q", tt.exe, got, tt.want)
+		}
+	}
+}
