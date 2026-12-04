@@ -142,7 +142,17 @@ jobs:
           security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpass" "$kc" > /dev/null
           rm "$RUNNER_TEMP/sign.p12"
-          echo "SIGN_IDENTITY=dingtalk-agent self-signed" >> "$GITHUB_ENV"
+          # codesign only looks up identities in the search list.
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          # The certificate is self-signed, so it is never "valid" (trusted):
+          # select it by its SHA-1 hash rather than by name.
+          id="$(security find-identity -p codesigning "$kc" | awk '/dingtalk-agent self-signed/ {print $2; exit}')"
+          if [[ -z "$id" ]]; then
+            security find-identity -p codesigning "$kc"
+            echo "::error::signing identity not found after import"
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$id" >> "$GITHUB_ENV"
           echo "SIGN_KEYCHAIN=$kc" >> "$GITHUB_ENV"
 
       - name: Build
