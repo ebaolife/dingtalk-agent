@@ -32,6 +32,10 @@ type State struct {
 	NextSyncTime     string `json:"next_sync_time"`
 	SnapshotFile     string `json:"snapshot_file"`
 	LatestMessageStr string `json:"latest_message_str"`
+	// SourceFingerprint identifies the encrypted files the current snapshot
+	// was built from; a sync is skipped while they are unchanged.
+	SourceFingerprint string `json:"source_fingerprint,omitempty"`
+	LastSkipped       bool   `json:"last_skipped,omitempty"` // the last sync found nothing new
 }
 
 var ErrBusy = errors.New("another sync/export is in progress")
@@ -175,6 +179,16 @@ func (s *Syncer) run() error {
 	if err := s.cfg.ResolveAccount(decrypt.CheckKey); err != nil {
 		return err
 	}
+	// Fingerprint before decrypting: a write during the build changes the
+	// files again, so the next sync rebuilds rather than missing it.
+	fp := decrypt.SourceFingerprint(s.cfg.DingTalkDir(), s.cfg.UID())
+	s.mu.Lock()
+	prev := s.state.SourceFingerprint
+	s.mu.Unlock()
+	if cur := s.store.CurrentPath(); skippable(fp, prev, cur) {
+		s.markUnchanged(cur, start)
+		return nil
+	}
 	res, err := decrypt.BuildSnapshot(s.cfg.DingTalkDir(), s.cfg.UID(), s.cfg.DecryptedDir())
 	if err != nil {
 		slog.Error("sync failed", "err", err)
@@ -199,10 +213,38 @@ func (s *Syncer) run() error {
 	s.state.SyncCount++
 	s.state.LastDurationMS = time.Since(start).Milliseconds()
 	s.state.SnapshotFile = filepath.Base(res.Path)
+	s.state.SourceFingerprint = fp
+	s.state.LastSkipped = false
 	s.mu.Unlock()
 	slog.Info("sync complete", "duration", time.Since(start).Round(time.Millisecond),
 		"wal_frames", res.WALFrames, "latest_message", latestStr)
 	return nil
+}
+
+// skippable reports whether the snapshot at cur was built from exactly the
+// encrypted files described by fp, so decrypting again would change nothing.
+func skippable(fp, prev, cur string) bool {
+	if fp == "" || fp != prev || cur == "" {
+		return false
+	}
+	_, err := os.Stat(cur)
+	return err == nil
+}
+
+// markUnchanged records a sync that found DingTalk's files untouched. The
+// snapshot's mtime is bumped so EnsureFresh treats it as just verified.
+func (s *Syncer) markUnchanged(cur string, start time.Time) {
+	now := time.Now()
+	if err := os.Chtimes(cur, now, now); err != nil {
+		slog.Warn("touch snapshot", "err", err)
+	}
+	s.mu.Lock()
+	s.state.LastSyncTimeStr = now.Format(time.DateTime)
+	s.state.SyncCount++
+	s.state.LastDurationMS = time.Since(start).Milliseconds()
+	s.state.LastSkipped = true
+	s.mu.Unlock()
+	slog.Info("sync skipped: DingTalk data unchanged")
 }
 
 // EnsureFresh syncs if there is no snapshot or it is older than maxAge.
