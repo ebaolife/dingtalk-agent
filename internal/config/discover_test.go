@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -35,6 +36,9 @@ func TestDiscoverAccountsFindsMacOSContainer(t *testing.T) {
 }
 
 func TestAppSupportDir(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("app bundles are macOS only")
+	}
 	t.Setenv("HOME", "/Users/tester")
 	tests := []struct{ exe, want string }{
 		{"/Applications/dingtalk-agent.app/Contents/MacOS/dingtalk-agent",

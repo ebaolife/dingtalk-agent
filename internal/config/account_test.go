@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -88,8 +89,8 @@ func TestCheckReadable(t *testing.T) {
 		t.Errorf("missing database should be left to the caller, got %v", err)
 	}
 	os.WriteFile(db, []byte("x"), 0o000)
-	if os.Geteuid() == 0 {
-		t.Skip("root can read anything")
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("file modes do not deny reading here")
 	}
 	if err := checkReadable(dir); !errors.Is(err, ErrNoPermission) {
 		t.Errorf("unreadable database: got %v, want ErrNoPermission", err)

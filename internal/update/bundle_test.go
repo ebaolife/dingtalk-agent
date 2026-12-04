@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -55,7 +56,14 @@ func TestAppBundle(t *testing.T) {
 	}
 }
 
+func skipUnlessMac(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("app bundles are macOS only")
+	}
+}
+
 func TestApplyAppBundle(t *testing.T) {
+	skipUnlessMac(t)
 	archive := makeModeZip(t, []zipEntry{
 		{name: "dingtalk-agent.app/", mode: os.ModeDir | 0o755},
 		{name: "dingtalk-agent.app/Contents/Info.plist", data: "new plist", mode: 0o644},
@@ -96,6 +104,7 @@ func TestApplyAppBundle(t *testing.T) {
 }
 
 func TestApplyAppBundleRejectsIncompleteArchive(t *testing.T) {
+	skipUnlessMac(t)
 	archive := makeModeZip(t, []zipEntry{
 		{name: "dingtalk-agent.app/Contents/MacOS/dingtalk-agent", data: "new program", mode: 0o755},
 	})

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -230,7 +231,7 @@ func (c *Config) AgentDBPath() string  { return filepath.Join(c.DataDir, "agent.
 // appSupportDir returns the data directory for an executable inside a macOS
 // .app bundle, or "" for any other executable.
 func appSupportDir(exe string) string {
-	if !strings.Contains(exe, ".app/Contents/MacOS/") {
+	if runtime.GOOS != "darwin" || !strings.Contains(exe, ".app/Contents/MacOS/") {
 		return ""
 	}
 	home, err := os.UserHomeDir()
