@@ -19,13 +19,14 @@ and expose it to AI agents via REST and MCP for daily summaries and auto-generat
 | 消息 | 浏览全部单聊、群聊和项目群，支持图片（优先显示原图，可缩放）、文件、引用、富文本和 @ 高亮；日志、公告、考勤等工作通知卡片显示完整内容；「未读」分类集中列出有未读消息的会话，可一键让 AI 找出需要处理和回复的 |
 | AI 对话 | 和 AI 讨论你的工作：可以 @ 某人或某群，AI 会结合他们的聊天记录回答，也能自己查找消息、日程和待办，帮你分析、起草回复、记下待办 |
 | 工作台 | 每日统计（消息量、互动的人、参与的群和项目、会议、待我回复）、AI 日报和周报（可一键生成）、日程时间线、@我的消息 |
-| 待办 | AI 提取或手动添加的待办（todo）与待跟踪（follow_up）事项，支持优先级、截止日期，可跳回来源会话；AI 判断已完成的事项会提示你确认 |
+| 待办 | AI 提取或手动添加的待办（todo）与待跟踪（follow_up）事项，支持优先级、截止日期（标出已逾期、今天到期、即将到期，并排在最前），可跳回来源会话；AI 判断已完成的事项会提示你确认 |
+| 提醒 | 有人 @我、单聊发来消息，或特别关注的人、关键词出现时弹出系统通知，点击直接打开会话；每天定时提醒已逾期和今天到期的待办 |
 | 日志 | 下属和同事提交给你的钉钉「日志」（日报、周报等），按日期和提交人查看每一项填写内容，可一键让 AI 汇总；日报中也会归纳团队日志 |
 | 公告 | 公司发布的钉钉公告：标题、发布单位、时间、正文摘要和附件数，可搜索；日报中会提醒有截止时间的公告 |
 | 日程 | 钉钉日历月视图：会议、会议室、组织者、审批待办、AI 听记、请假 |
 | 搜索 | 全量关键字搜索，可限定会话和时间范围 |
 | 导出 | 按会话导出 JSON（含图片和文件附件），便于交给 AI 分析 |
-| 设置 | AI 助手（模型接口、自动生成时间）、自动同步频率、切换本机登录过的钉钉账号、Agent 接入信息、检查更新 |
+| 设置 | AI 助手（模型接口、自动生成时间）、提醒规则、自动同步频率、切换本机登录过的钉钉账号、Agent 接入信息、检查更新 |
 | 桌面窗口 | Windows 和 macOS 上双击即以独立窗口打开（无需浏览器），关闭窗口后缩到托盘 / 菜单栏继续运行 |
 | 自动升级 | 发现 GitHub 上的新版本时提示，确认后自动下载、校验、替换并重启 |
 | Agent 接口 | REST API 和 MCP（HTTP / stdio），提供 15 个工具和 2 个提示词模板 |
@@ -235,6 +236,32 @@ dingtalk-agent prompt -date today         输出推荐的每日总结提示词
 API Key 保存在 `data/config.json` 中，也可以用环境变量 `DINGTALK_AI_API_KEY` 提供，这种方式不会写入文件。
 发送给模型的聊天摘要默认最多 30000 字，可以在 `config.json` 的 `ai.max_input_chars` 中调整。
 
+## 新消息与待办提醒
+
+在 **设置 → 提醒** 中开启和调整，默认已开启。
+
+**新消息提醒**
+
+- 默认提醒：@我 的消息、和同事的单聊（不含机器人和工作通知）
+- 可以另外开启：@所有人 的消息；**特别关注的人**（他们在任何群里发言都会提醒）；**关键词**（消息中出现就提醒，不区分大小写）
+- 已经在钉钉里看过的会话不会再提醒，超过 30 分钟的消息也不提醒；你自己发的消息不提醒
+- 程序每分钟检查一次钉钉的数据文件有没有变化，有变化才同步，所以新消息大约 1 分钟内会提醒，和"自动同步频率"无关
+- 点击通知会打开窗口并跳到对应会话；同时有超过 3 个会话来消息时合并成一条，点开是"未读"列表
+
+钉钉本地数据里没有可靠的"消息免打扰"标记，所以提醒按上面的规则判断，而不是跟随钉钉的免打扰设置。
+
+**待办到期提醒**
+
+每天在设定时间（默认 09:30）提醒一次已逾期和今天到期的待办，点击打开待办页的「到期」列表。程序在这个时间之后才启动时，会在启动后补上。
+
+**通知方式**
+
+- macOS 桌面应用：系统通知，第一次会请求授权；之后可以在 **系统设置 → 通知 → 钉钉助手** 中调整
+- Windows 桌面程序：从托盘图标弹出（Windows 10 及以上显示为通知卡片）
+- 在浏览器中使用：需要在 **设置 → 提醒** 中点「允许浏览器通知」，并保持页面打开
+
+在 **设置 → 提醒** 中点「发送测试通知」可以确认通知是否正常。
+
 ## 接入外部 AI Agent
 
 ### Claude Code
@@ -280,7 +307,7 @@ claude mcp add dingtalk -- /path/to/dingtalk-agent mcp
 | `dingtalk_list_conversations` | 会话列表 |
 | `dingtalk_sync` | 立即同步 |
 | `dingtalk_save_summary` / `dingtalk_get_summary` | 保存 / 读取日报 |
-| `dingtalk_add_todos` / `dingtalk_list_todos` / `dingtalk_update_todo` | 待办和待跟踪事项；重复写入同一事项只会更新内容，不会重复创建，也不会重新打开已完成的事项 |
+| `dingtalk_add_todos` / `dingtalk_list_todos` / `dingtalk_update_todo` | 待办和待跟踪事项；重复写入同一事项只会更新内容，不会重复创建，也不会重新打开已完成的事项。`dingtalk_list_todos` 可用 `due`（`due` / `overdue` / `today`）只列出已逾期或今天到期的事项，并返回各类到期数量 |
 
 提示词模板（MCP prompts）：`daily_summary`、`weekly_summary`。
 
@@ -305,12 +332,14 @@ GET    /api/agent/work-reports?from=2026-11-01&to=2026-11-30&author=王   收到
 GET    /api/search?q=关键字&from=&to=&cid=
 GET    /api/agent/summary?date=today
 PUT    /api/agent/summary                    {"date":"2026-11-19","summary":"<markdown>","focus":["..."]}
-GET    /api/agent/todos?status=open|done|dropped|all&kind=todo|follow_up
+GET    /api/agent/todos?status=open|done|dropped|all&kind=todo|follow_up&due=due|overdue|today
 POST   /api/agent/todos                      {"items":[{"kind":"todo","title":"...","priority":"high","due":"2026-11-21"}]}
 PATCH  /api/agent/todos/{id}                 {"status":"done"}
 DELETE /api/agent/todos/{id}
 GET    /api/settings
 PUT    /api/settings                         {"sync_interval_minutes":10}
+POST   /api/notify/test                      发送一条测试通知
+GET    /api/notify/recent?after=<id>         最近发出的提醒（浏览器模式下页面据此弹出通知）
 POST   /api/ai/run                           {"kind":"daily|weekly","date":"today"}  由内置 AI 生成日报 / 周报
 POST   /api/chat/send                        {"session_id":0,"text":"...","mentions":["<cid>"],"days":7,"images":["data:image/jpeg;base64,..."]}  AI 对话（SSE 流式返回）
 GET    /api/chat/images/{id}/{name}          AI 对话中附上的图片
@@ -354,6 +383,13 @@ GET    /api/ai/status                        内置 AI 的运行进度、上次�
 要完全退出，Windows 上右键托盘图标选「退出」，macOS 上按 ⌘Q 或在菜单栏图标里选「退出」。
 Windows 11 默认会把新的托盘图标收起来，点任务栏右下角的 `^` 可以找到，也可以把它拖到任务栏上常驻。
 
+**收不到新消息提醒？**
+先在 **设置 → 提醒** 中点「发送测试通知」：
+- 看不到测试通知：macOS 请在 **系统设置 → 通知** 中允许「钉钉助手」；Windows 请检查是否开启了专注助手 / 勿扰，以及系统设置中是否允许通知；浏览器中请先点「允许浏览器通知」
+- 测试通知正常：确认消息符合提醒规则（例如普通群消息默认不提醒），且没有在钉钉里先看过。只运行命令行服务（没有桌面窗口）时，提醒只会在打开的网页中弹出
+
+截止日期可以写成 `2026-12-05`、`2026/12/5` 或 `2026.12.5`，都会统一保存为 `YYYY-MM-DD`。
+
 **想开机自动启动？**
 Windows：按 `Win + R` 输入 `shell:startup` 打开启动文件夹，把 `dingtalk-agent.exe` 的快捷方式放进去即可。
 macOS：在 **系统设置 → 通用 → 登录项** 中点「+」，添加「钉钉助手」。
@@ -376,12 +412,13 @@ macOS 桌面应用的数据目录是 `~/Library/Application Support/dingtalk-age
 
 ```
 data/
-  config.json        账号、端口、同步频率、AI 助手、是否自动检查更新（自动生成）
+  config.json        账号、端口、同步频率、AI 助手、提醒规则、是否自动检查更新（自动生成）
   window.json        窗口状态（窗口模式；macOS 的窗口大小和位置由系统保存）
   webview/           窗口内嵌浏览器（WebView2）的缓存（Windows）
   decrypted/         解密后的快照（钉钉数据有变化时生成新文件，旧文件自动清理）
   agent.db           日报、周报和待办，建议备份
   ai_state.json      AI 助手的自动运行记录
+  notify_state.json  提醒进度（已经提醒到哪条消息、今天是否已提醒待办）
   exports/           导出的 JSON 和附件
   sync_state.json    同步状态
   logs/              运行日志
@@ -439,6 +476,7 @@ internal/
   ai/       内置 AI 助手（OpenAI 兼容接口、工具调用、日报 / 周报生成、定时任务）
   chat/     AI 对话（@ 人或群、调用数据工具）
   syncer/   定时同步与状态
+  notify/   新消息与待办到期提醒（规则匹配、合并、每日提醒）
   update/   检查新版本与自动升级
   desktop/  桌面窗口：Windows（WebView2 + 托盘图标）、macOS（WKWebView + 菜单栏图标）
   export/   JSON 导出与 zip 打包
