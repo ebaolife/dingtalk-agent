@@ -29,6 +29,7 @@ import (
 	"github.com/qqshow/dingtalk-agent/internal/decrypt"
 	"github.com/qqshow/dingtalk-agent/internal/desktop"
 	"github.com/qqshow/dingtalk-agent/internal/mcp"
+	"github.com/qqshow/dingtalk-agent/internal/notify"
 	"github.com/qqshow/dingtalk-agent/internal/update"
 	"github.com/qqshow/dingtalk-agent/internal/web"
 )
@@ -253,7 +254,11 @@ func serve(ctx context.Context, a *app.App, ln net.Listener, ready chan struct{}
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 
+	if guiMode {
+		a.Notifier.Show = func(x notify.Notification) { desktop.Notify(x.Title, x.Body, x.Route) }
+	}
 	a.Syncer.Schedule(ctx)
+	a.Notifier.Run(ctx)
 	runner.Schedule(ctx)
 	upd.Schedule(ctx, cfg.AutoUpdateCheck)
 	update.CleanupOld()

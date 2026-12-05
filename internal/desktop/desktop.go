@@ -6,7 +6,11 @@
 // the program keeps serving the web UI.
 package desktop
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
 
 // Options configures Run.
 type Options struct {
@@ -98,4 +102,14 @@ body{display:flex;align-items:center;justify-content:center;gap:10px;user-select
 .s{width:18px;height:18px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%%;animation:r .8s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
 </style></head><body><div class="s"></div>正在启动…</body></html>`, bg[0], bg[1], bg[2], fg)
+}
+
+// openRouteJS returns the script that opens a page route (a hash such as
+// #/chat/<cid>) in the window. Anything else opens the start page.
+func openRouteJS(route string) string {
+	if !strings.HasPrefix(route, "#/") {
+		route = "#/"
+	}
+	b, _ := json.Marshal(route)
+	return "location.hash = " + string(b) + ";"
 }

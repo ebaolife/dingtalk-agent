@@ -428,19 +428,22 @@ func (s *Server) buildTools() []Tool {
 		},
 		{
 			Name: "dingtalk_list_todos", Title: "列出待办", ReadOnly: true,
-			Description: "列出待办/待跟踪事项。默认只列未完成的。生成新待办前建议先调用，避免重复，并检查旧事项是否已在聊天中完成。",
+			Description: "列出待办/待跟踪事项。默认只列未完成的。生成新待办前建议先调用，避免重复，并检查旧事项是否已在聊天中完成。" +
+				"未完成事项带 due_state（overdue 已逾期 / today 今天到期 / soon 两天内到期）和 due_days（剩余天数，逾期为负）；due=due 只列已逾期和今天到期的。",
 			Schema: obj(map[string]any{
 				"status":      map[string]any{"type": "string", "enum": []string{"open", "done", "dropped", "all"}},
 				"kind":        map[string]any{"type": "string", "enum": []string{"todo", "follow_up"}},
 				"source_date": prop("string", "只看某天生成的事项"),
+				"due": map[string]any{"type": "string", "enum": []string{"due", "overdue", "today"},
+					"description": "按截止日期筛选未完成事项：due=已逾期和今天到期，overdue=已逾期，today=今天到期"},
 			}),
 			Run: func(ctx context.Context, x map[string]any) (string, error) {
 				l, err := a.Agent.ListTodos(agentdb.TodoFilter{Status: str(x, "status"), Kind: str(x, "kind"),
-					SourceDate: str(x, "source_date")})
+					SourceDate: str(x, "source_date"), Due: str(x, "due")})
 				if err != nil {
 					return "", err
 				}
-				return toJSON(map[string]any{"count": len(l), "todos": l}), nil
+				return toJSON(map[string]any{"count": len(l), "due_counts": agentdb.CountDue(l), "todos": l}), nil
 			},
 		},
 		{

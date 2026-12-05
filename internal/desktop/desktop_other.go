@@ -25,3 +25,6 @@ func RequestFullDiskAccess() {}
 func Run(Options) {}
 
 func MessageBox(title, text string, isError bool) { fmt.Fprintln(os.Stderr, title+":", text) }
+
+// Notify is a no-op: without a window the web page shows notifications.
+func Notify(title, body, route string) {}

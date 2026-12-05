@@ -11,6 +11,7 @@ import (
 	"github.com/qqshow/dingtalk-agent/internal/analysis"
 	"github.com/qqshow/dingtalk-agent/internal/config"
 	"github.com/qqshow/dingtalk-agent/internal/export"
+	"github.com/qqshow/dingtalk-agent/internal/notify"
 	"github.com/qqshow/dingtalk-agent/internal/store"
 	"github.com/qqshow/dingtalk-agent/internal/syncer"
 )
@@ -21,7 +22,14 @@ type App struct {
 	Syncer   *syncer.Syncer
 	Agent    *agentdb.DB
 	Exporter *export.Exporter
+	Notifier *notify.Notifier
 	Version  string
+}
+
+// notifySource gives the notifier the syncer and the store.
+type notifySource struct {
+	*syncer.Syncer
+	*store.Store
 }
 
 func New(cfg *config.Config, version string) (*App, error) {
@@ -31,9 +39,11 @@ func New(cfg *config.Config, version string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	sy := syncer.New(cfg, st)
 	return &App{
-		Cfg: cfg, Store: st, Syncer: syncer.New(cfg, st), Agent: adb,
+		Cfg: cfg, Store: st, Syncer: sy, Agent: adb,
 		Exporter: &export.Exporter{Dir: cfg.ExportDir()}, Version: version,
+		Notifier: notify.New(cfg, notifySource{sy, st}, adb),
 	}, nil
 }
 

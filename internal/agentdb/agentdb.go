@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -188,6 +189,10 @@ type Todo struct {
 	// it only takes effect when the user confirms it.
 	AISuggest string `json:"ai_suggest"`
 	AINote    string `json:"ai_note"`
+	// DueState (overdue / today / soon) and DueDays (days left, negative
+	// when overdue) are computed for open todos when they are listed.
+	DueState string `json:"due_state,omitempty"`
+	DueDays  int    `json:"due_days,omitempty"`
 }
 
 var (
@@ -219,6 +224,7 @@ func (t *Todo) normalize() error {
 	if !validPriority[t.Priority] {
 		return fmt.Errorf("invalid priority %q (high|medium|low)", t.Priority)
 	}
+	t.Due = NormalizeDue(t.Due)
 	if t.DedupeKey == "" {
 		h := sha1.Sum([]byte(t.Kind + "|" + t.CID + "|" + strings.ToLower(t.Title)))
 		t.DedupeKey = hex.EncodeToString(h[:8])
@@ -298,7 +304,10 @@ type TodoFilter struct {
 	Status     string // open|done|dropped|all ("" = open)
 	Kind       string
 	SourceDate string
-	Limit      int
+	// Due keeps open todos whose due date is DueOverdue or DueToday; "due"
+	// keeps both.
+	Due   string
+	Limit int
 }
 
 func (d *DB) ListTodos(f TodoFilter) ([]Todo, error) {
@@ -330,7 +339,9 @@ func (d *DB) ListTodos(f TodoFilter) ([]Todo, error) {
 	if f.Limit <= 0 {
 		f.Limit = 200
 	}
-	q += fmt.Sprintf(" LIMIT %d", f.Limit)
+	if f.Due == "" { // the due filter is applied after reading
+		q += fmt.Sprintf(" LIMIT %d", f.Limit)
+	}
 	rows, err := d.db.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -344,7 +355,30 @@ func (d *DB) ListTodos(f TodoFilter) ([]Todo, error) {
 		}
 		out = append(out, *t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	withDueState(out, time.Now())
+	if f.Due != "" {
+		out = filterDue(out, f.Due, f.Limit)
+	}
+	return out, nil
+}
+
+// filterDue keeps todos in the due state want ("due" = overdue or today),
+// most overdue first, at most limit of them.
+func filterDue(ts []Todo, want string, limit int) []Todo {
+	out := []Todo{}
+	for _, t := range ts {
+		if t.DueState == want || (want == "due" && (t.DueState == DueOverdue || t.DueState == DueToday)) {
+			out = append(out, t)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].DueDays < out[j].DueDays })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }
 
 // TodoPatch updates selected fields; nil means unchanged.
@@ -403,7 +437,7 @@ func (d *DB) UpdateTodo(id int64, p TodoPatch) (*Todo, error) {
 		t.Kind = *p.Kind
 	}
 	if p.Due != nil {
-		t.Due = *p.Due
+		t.Due = NormalizeDue(*p.Due)
 	}
 	if p.Owner != nil {
 		t.Owner = *p.Owner

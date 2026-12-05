@@ -72,6 +72,8 @@ func (s *Server) routes(mcp http.Handler) {
 	m.HandleFunc("GET /api/sync/status", s.apiSyncStatus)
 	m.HandleFunc("GET /api/settings", s.apiGetSettings)
 	m.HandleFunc("PUT /api/settings", s.apiPutSettings)
+	m.HandleFunc("POST /api/notify/test", s.apiNotifyTest)
+	m.HandleFunc("GET /api/notify/recent", s.apiNotifyRecent)
 	m.HandleFunc("POST /api/sync/trigger", s.apiSyncTrigger)
 	m.HandleFunc("POST /api/export/selected", s.apiExportSelected)
 	m.HandleFunc("GET /api/exports", s.apiExports)
@@ -399,6 +401,8 @@ func (s *Server) settings(r *http.Request) map[string]any {
 	return map[string]any{
 		"sync_interval_minutes": int(cfg.Interval() / time.Minute),
 		"auto_update_check":     cfg.AutoUpdateCheck(),
+		"notify":                cfg.Notify(),
+		"notify_native":         s.a.Notifier.Show != nil,
 		"sync":                  s.a.Syncer.State(),
 		"uid":                   cfg.UID(),
 		"dingtalk_dir":          cfg.DingTalkDir(),
@@ -415,12 +419,19 @@ func (s *Server) apiGetSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		SyncIntervalMinutes *int  `json:"sync_interval_minutes"`
-		AutoUpdateCheck     *bool `json:"auto_update_check"`
+		SyncIntervalMinutes *int                 `json:"sync_interval_minutes"`
+		AutoUpdateCheck     *bool                `json:"auto_update_check"`
+		Notify              *config.NotifyConfig `json:"notify"`
 	}
 	if err := decodeBody(r, &body); err != nil {
 		writeErr(w, 400, err)
 		return
+	}
+	if body.Notify != nil {
+		if _, err := s.a.Cfg.SetNotify(*body.Notify); err != nil {
+			writeErr(w, 400, err)
+			return
+		}
 	}
 	if body.AutoUpdateCheck != nil {
 		if err := s.a.Cfg.SetAutoUpdateCheck(*body.AutoUpdateCheck); err != nil {
@@ -441,6 +452,20 @@ func (s *Server) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(50 * time.Millisecond) // let the scheduler publish the new next_sync_time
 	}
 	writeJSON(w, 200, s.settings(r))
+}
+
+// apiNotifyTest shows a sample notification.
+func (s *Server) apiNotifyTest(w http.ResponseWriter, r *http.Request) {
+	x := s.a.Notifier.Test()
+	_, native, _ := s.a.Notifier.Recent(x.ID)
+	writeJSON(w, 200, map[string]any{"notification": x, "native": native})
+}
+
+// apiNotifyRecent lists notifications after ?after=<id>, for the page to
+// show itself when they are not shown natively (browser mode).
+func (s *Server) apiNotifyRecent(w http.ResponseWriter, r *http.Request) {
+	items, native, last := s.a.Notifier.Recent(int64(qInt(r, "after", 0, 0, 1<<31-1)))
+	writeJSON(w, 200, map[string]any{"items": items, "native": native, "last_id": last})
 }
 
 func (s *Server) apiSyncTrigger(w http.ResponseWriter, r *http.Request) {
@@ -764,12 +789,12 @@ func (s *Server) apiListSummaries(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiListTodos(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	l, err := s.a.Agent.ListTodos(agentdb.TodoFilter{Status: q.Get("status"), Kind: q.Get("kind"),
-		SourceDate: q.Get("source_date"), Limit: qInt(r, "limit", 200, 1, 2000)})
+		SourceDate: q.Get("source_date"), Due: q.Get("due"), Limit: qInt(r, "limit", 200, 1, 2000)})
 	if err != nil {
 		writeErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"todos": l})
+	writeJSON(w, 200, map[string]any{"todos": l, "due_counts": agentdb.CountDue(l)})
 }
 
 func (s *Server) apiAddTodos(w http.ResponseWriter, r *http.Request) {

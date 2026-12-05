@@ -334,6 +334,8 @@ func windowLoop() {
 		}()
 	}
 	hwnd.Store(handle)
+	setWebView(wv)
+	defer setWebView(nil)
 	if quitting.Load() { // Quit raced with window creation
 		pPostMessageW.Call(handle, wmClose, 0, 0)
 	}

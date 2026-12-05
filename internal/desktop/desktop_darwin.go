@@ -135,6 +135,11 @@ func goQuitRequested() {
 	}()
 }
 
+//export goNotificationClicked
+func goNotificationClicked(route *C.char) {
+	cocoaShowAndRun(openRouteJS(C.GoString(route)))
+}
+
 //export goSetTheme
 func goSetTheme(dark C.int, r, g, b C.int) {
 	rememberTheme(dark != 0, [3]int{int(r), int(g), int(b)})

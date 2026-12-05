@@ -84,7 +84,7 @@ func todoLine(t agentdb.Todo) string {
 	var meta []string
 	meta = append(meta, kind, prio+"优先级")
 	if t.Due != "" {
-		meta = append(meta, "截止 "+t.Due)
+		meta = append(meta, "截止 "+t.Due+dueNote(t))
 	}
 	if t.Owner != "" {
 		meta = append(meta, "负责人 "+t.Owner)
@@ -100,6 +100,19 @@ func todoLine(t agentdb.Todo) string {
 		line += "\n  " + textutil.Snippet(d, 160)
 	}
 	return line
+}
+
+// dueNote marks open todos that are overdue or due soon.
+func dueNote(t agentdb.Todo) string {
+	switch t.DueState {
+	case agentdb.DueOverdue:
+		return fmt.Sprintf("（已逾期 %d 天）", -t.DueDays)
+	case agentdb.DueToday:
+		return "（今天到期）"
+	case agentdb.DueSoon:
+		return fmt.Sprintf("（%d 天后到期）", t.DueDays)
+	}
+	return ""
 }
 
 // dailyUserPrompt is the data part of the daily request.

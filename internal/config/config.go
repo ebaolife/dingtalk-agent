@@ -35,6 +35,8 @@ type Config struct {
 	aiChanged       bool   // AI settings were changed at runtime → persist them
 	autoUpdate      bool   // check GitHub for new releases
 	updateChanged   bool
+	notify          NotifyConfig
+	notifyChanged   bool
 	accountNames    map[string]string // account dir name → user name, for the account picker
 }
 
@@ -47,6 +49,7 @@ type persisted struct {
 	SyncIntervalMinutes *int              `json:"sync_interval_minutes,omitempty"`
 	AI                  *AIConfig         `json:"ai,omitempty"`
 	AutoUpdateCheck     *bool             `json:"auto_update_check,omitempty"`
+	Notify              *NotifyConfig     `json:"notify,omitempty"`
 	AccountNames        map[string]string `json:"account_names,omitempty"`
 }
 
@@ -280,6 +283,7 @@ func Load(o Overrides) (*Config, error) {
 		SyncInterval: 30 * time.Minute,
 		ai:           DefaultAIConfig(),
 		autoUpdate:   true,
+		notify:       DefaultNotifyConfig(),
 	}
 	if c.DataDir == "" {
 		c.DataDir = DefaultDataDir()
@@ -313,6 +317,11 @@ func Load(o Overrides) (*Config, error) {
 	if p.AutoUpdateCheck != nil {
 		c.autoUpdate = *p.AutoUpdateCheck
 	}
+	if p.Notify != nil {
+		if n, err := p.Notify.Normalize(); err == nil {
+			c.notify = n
+		}
+	}
 
 	if v := strings.TrimSpace(os.Getenv("DINGTALK_UID")); v != "" {
 		c.uid = v
@@ -345,13 +354,14 @@ func (c *Config) save() error {
 	changed, minutes := c.intervalChanged, int(c.SyncInterval/time.Minute)
 	aiChanged, ai := c.aiChanged, c.ai
 	updChanged, upd := c.updateChanged, c.autoUpdate
+	notifyChanged, notify := c.notifyChanged, c.notify
 	c.mu.RUnlock()
 	// Preserve fields we do not manage here.
 	if b, err := os.ReadFile(c.configPath()); err == nil {
 		var old persisted
 		if json.Unmarshal(b, &old) == nil {
 			p.Host, p.Port, p.SyncIntervalMinutes, p.AI = old.Host, old.Port, old.SyncIntervalMinutes, old.AI
-			p.AutoUpdateCheck = old.AutoUpdateCheck
+			p.AutoUpdateCheck, p.Notify = old.AutoUpdateCheck, old.Notify
 		}
 	}
 	if changed {
@@ -362,6 +372,9 @@ func (c *Config) save() error {
 	}
 	if updChanged {
 		p.AutoUpdateCheck = &upd
+	}
+	if notifyChanged {
+		p.Notify = &notify
 	}
 	b, _ := json.MarshalIndent(p, "", "  ")
 	tmp := c.configPath() + ".tmp"

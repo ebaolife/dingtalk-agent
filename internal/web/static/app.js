@@ -21,6 +21,7 @@ const ICONS = {
   at: '<circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.3a2.2 2.2 0 0 0 4.4 0V12a7.9 7.9 0 1 0-3.2 6.3"/>',
   reply: '<path d="M9.5 6 4 11.5 9.5 17"/><path d="M4.5 11.5h9a6 6 0 0 1 6 6V19"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   spark: '<path d="M12 3.5c.6 3.7 1.8 6 5.6 6.8v.4c-3.8.8-5 3.1-5.6 6.8h-.4c-.6-3.7-1.8-6-5.6-6.8v-.4c3.8-.8 5-3.1 5.6-6.8h.4Z"/><path d="M18.5 15.5c.2 1.4.7 2.2 2 2.5-1.3.3-1.8 1.1-2 2.5-.2-1.4-.7-2.2-2-2.5 1.3-.3 1.8-1.1 2-2.5Z"/>',
   flag: '<path d="M5.5 20.5V4.5M5.5 5h11l-2 4 2 4h-11"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -255,6 +256,8 @@ async function viewChat(r, alive) {
       if (el) go(`#/chat/${encodeURIComponent(el.dataset.cid)}`);
     });
   }
+  const f = r.params.get('filter');
+  if (f && $(`#convSeg [data-f="${CSS.escape(f)}"]`)) S.convFilter = f; // e.g. from a notification
   await loadConvs();
   if (!alive()) return;
   renderConvList();
@@ -632,6 +635,21 @@ function stat(iconName, color, num, label, sub = '') {
     <div><div class="stat-num">${esc(num)}</div><div class="stat-label">${esc(label)}</div>${sub ? `<div class="stat-sub">${esc(sub)}</div>` : ''}</div></div>`;
 }
 
+// dueTag labels an open todo's due date (逾期 / 今天到期 / N 天后到期).
+function dueTag(t) {
+  if (!t.due) return '';
+  const clock = icon('clock').replace('<svg', '<svg width="11" height="11"');
+  const label = { overdue: [`已逾期 ${-t.due_days} 天`, 'tag-red'], today: ['今天到期', 'tag-orange'], soon: [`${t.due_days} 天后到期`, 'tag-orange'] }[t.due_state];
+  return label ? `<span class="tag ${label[1]}" title="截止 ${esc(t.due)}">${clock}${label[0]}</span>` : `<span class="tag">${clock}${esc(t.due)}</span>`;
+}
+const DUE_RANK = { overdue: 0, today: 1, soon: 2 };
+// byDue puts overdue, then due-today, then soon-due todos first (stable).
+const byDue = list => [...list].sort((a, b) => (DUE_RANK[a.due_state] ?? 3) - (DUE_RANK[b.due_state] ?? 3) || (a.due_state && b.due_state ? (a.due_days || 0) - (b.due_days || 0) : 0));
+function dueSummary(list) {
+  const over = list.filter(t => t.due_state === 'overdue').length, today = list.filter(t => t.due_state === 'today').length;
+  return [over ? `<span class="due-warn">${over} 项逾期</span>` : '', today ? `<span class="due-today">${today} 项今天到期</span>` : ''].filter(Boolean).join(' · ');
+}
+
 function renderDashboard(r, date) {
   const t = r.totals, cal = r.calendar || {};
   const unreplied = r.mentions_of_me.filter(m => !m.replied).length;
@@ -663,12 +681,12 @@ function renderDashboard(r, date) {
           <span class="sub">${esc(`${w.author || 'agent'} · ${w.updated_at.slice(5, 16)}`)}</span>${icon('chevR', 'weekly-chev')}</summary>
           <div class="card-body">${focusHTML(w.focus)}<div class="md">${md(w.summary)}</div></div></details></section>` : '';
 
-  const openTodos = r.open_todos || [];
+  const openTodos = byDue(r.open_todos || []);
   const todoHTML = openTodos.length ? openTodos.slice(0, 6).map(td => `
       <div class="list-item clickable" onclick="go('#/todos')">
         <div class="prio ${td.priority}"></div>
-        <div class="li-main"><div class="li-title">${esc(td.title)}</div>
-        <div class="li-sub">${td.kind === 'follow_up' ? '待跟踪' : '待办'}${td.due ? ' · 截止 ' + esc(td.due) : ''}${td.owner ? ' · ' + esc(td.owner) : ''}${td.ai_suggest ? ` <span class="tag tag-purple">AI：可能${td.ai_suggest === 'done' ? '已完成' : '不再需要'}</span>` : ''}</div></div>
+        <div class="li-main"><div class="li-title">${esc(td.title)}${td.due_state ? ' ' + dueTag(td) : ''}</div>
+        <div class="li-sub">${td.kind === 'follow_up' ? '待跟踪' : '待办'}${td.due && !td.due_state ? ' · 截止 ' + esc(td.due) : ''}${td.owner ? ' · ' + esc(td.owner) : ''}${td.ai_suggest ? ` <span class="tag tag-purple">AI：可能${td.ai_suggest === 'done' ? '已完成' : '不再需要'}</span>` : ''}</div></div>
       </div>`).join('') : '<div class="empty">没有未完成的事项 🎉</div>';
 
   const awaitingHTML = r.awaiting_my_reply.length ? r.awaiting_my_reply.map(p => {
@@ -711,7 +729,7 @@ function renderDashboard(r, date) {
         ${cal.available ? `<section class="card"><div class="card-head"><h3>日程</h3><span class="sub">${cal.meeting_count} 个会议 · ${fmtMinutes(cal.meeting_minutes)}</span><div class="grow"></div>
           <a class="btn btn-ghost btn-sm" href="#/calendar?month=${date.slice(0, 7)}&day=${date}">月视图</a></div>
           <div class="card-body">${renderAgenda(cal)}</div></section>` : ''}
-        <section class="card"><div class="card-head"><h3>待办与跟踪</h3><span class="sub">${openTodos.length} 项未完成</span><div class="grow"></div>
+        <section class="card"><div class="card-head"><h3>待办与跟踪</h3><span class="sub">${openTodos.length} 项未完成${dueSummary(openTodos) ? ' · ' + dueSummary(openTodos) : ''}</span><div class="grow"></div>
           <a class="btn btn-ghost btn-sm" href="#/todos">全部</a></div><div class="card-body">${todoHTML}</div></section>
         <section class="card"><div class="card-head"><h3>互动的人</h3><span class="sub">${r.people.count} 人</span></div><div class="card-body"><div class="people">${peopleHTML}</div></div></section>
       </div>
@@ -1208,12 +1226,13 @@ function setSendState(busy) {
 
 // ================================================================== TODOS
 async function viewTodos(r, alive) {
-  const status = r.params.get('status') || 'open';
+  const due = r.params.get('due') === 'due';
+  const status = due ? 'due' : (r.params.get('status') || 'open');
   const kind = r.params.get('kind') || '';
   $('#view').innerHTML = `<div class="page"><div class="page-inner" style="max-width:920px">
     <div class="page-head"><h1>待办</h1><span class="muted" id="todoCount"></span><div class="grow"></div>
       <div class="seg" id="kindSeg"><button data-k="">全部</button><button data-k="todo">待办</button><button data-k="follow_up">待跟踪</button></div>
-      <div class="seg" id="statusSeg"><button data-s="open">未完成</button><button data-s="done">已完成</button><button data-s="dropped">已放弃</button><button data-s="all">全部</button></div>
+      <div class="seg" id="statusSeg"><button data-s="open">未完成</button><button data-s="due" title="已逾期和今天到期">到期</button><button data-s="done">已完成</button><button data-s="dropped">已放弃</button><button data-s="all">全部</button></div>
     </div>
     <form class="card todo-add" id="todoAdd">
       <select class="input" id="taKind"><option value="todo">待办</option><option value="follow_up">待跟踪</option></select>
@@ -1225,8 +1244,9 @@ async function viewTodos(r, alive) {
     <div id="todoList"><div class="card skeleton" style="height:180px"></div></div></div></div>`;
   $$('#statusSeg button').forEach(b => b.classList.toggle('active', b.dataset.s === status));
   $$('#kindSeg button').forEach(b => b.classList.toggle('active', b.dataset.k === kind));
-  $('#statusSeg').onclick = e => e.target.dataset.s && go(`#/todos?status=${e.target.dataset.s}${kind ? '&kind=' + kind : ''}`);
-  $('#kindSeg').onclick = e => e.target.dataset.k !== undefined && go(`#/todos?status=${status}${e.target.dataset.k ? '&kind=' + e.target.dataset.k : ''}`);
+  const statusHash = s => s === 'due' ? '#/todos?due=due' : `#/todos?status=${s}`;
+  $('#statusSeg').onclick = e => e.target.dataset.s && go(`${statusHash(e.target.dataset.s)}${kind ? '&kind=' + kind : ''}`);
+  $('#kindSeg').onclick = e => e.target.dataset.k !== undefined && go(`${statusHash(status)}${e.target.dataset.k ? '&kind=' + e.target.dataset.k : ''}`);
   $('#todoAdd').onsubmit = async e => {
     e.preventDefault();
     const title = $('#taTitle').value.trim(); if (!title) return;
@@ -1330,10 +1350,13 @@ function reportCard(x) {
 
 const PRIO = { high: ['高', 'tag-red'], medium: ['中', 'tag-orange'], low: ['低', ''] };
 async function refreshTodos(status, kind) {
-  const d = await api(`/api/agent/todos?status=${status}${kind ? '&kind=' + kind : ''}&limit=500`);
-  $('#todoCount').textContent = `${d.todos.length} 项`;
+  const q = status === 'due' ? 'status=open&due=due' : `status=${status}`;
+  const d = await api(`/api/agent/todos?${q}${kind ? '&kind=' + kind : ''}&limit=500`);
+  $('#todoCount').innerHTML = `${d.todos.length} 项${status === 'open' && dueSummary(d.todos) ? ' · ' + dueSummary(d.todos) : ''}`;
+  const isDue = t => t.due_state === 'overdue' || t.due_state === 'today';
   const groups = status === 'open'
-    ? [['high', '高优先级'], ['medium', '中优先级'], ['low', '低优先级']].map(([p, label]) => [label, d.todos.filter(t => t.priority === p)])
+    ? [['已逾期 · 今天到期', byDue(d.todos.filter(isDue))],
+      ...[['high', '高优先级'], ['medium', '中优先级'], ['low', '低优先级']].map(([p, label]) => [label, d.todos.filter(t => t.priority === p && !isDue(t))])]
     : [['', d.todos]];
   const todoRow = t => `
     <div class="todo ${t.status}" data-id="${t.id}">
@@ -1343,7 +1366,7 @@ async function refreshTodos(status, kind) {
         <div class="todo-meta">
           <span class="tag ${t.kind === 'follow_up' ? 'tag-purple' : 'tag-blue'}">${t.kind === 'follow_up' ? '待跟踪' : '待办'}</span>
           <span class="tag ${PRIO[t.priority][1]}">${PRIO[t.priority][0]}</span>
-          ${t.due ? `<span class="tag ${t.status === 'open' && t.due < ymd(new Date()) ? 'tag-red' : ''}">${icon('clock').replace('<svg', '<svg width="11" height="11"')}${esc(t.due)}</span>` : ''}
+          ${t.status === 'open' ? dueTag(t) : t.due ? `<span class="tag">${icon('clock').replace('<svg', '<svg width="11" height="11"')}${esc(t.due)}</span>` : ''}
           ${t.owner ? `<span>👤 ${esc(t.owner)}</span>` : ''}
           ${t.cid ? `<span class="src" data-cid="${esc(t.cid)}">💬 ${esc(t.conv_title || (convOf(t.cid) || {}).title || '来源会话')}</span>` : ''}
           ${t.source_date ? `<span>· ${esc(t.source_date)}</span>` : ''}
@@ -1362,7 +1385,7 @@ async function refreshTodos(status, kind) {
   const html = groups.filter(([, l]) => l.length).map(([label, l]) =>
     `${label ? `<div class="todo-group-title">${esc(label)} · ${l.length}</div>` : ''}<div class="card">${l.map(todoRow).join('')}</div>`).join('');
   const list = $('#todoList');
-  list.innerHTML = html || `<div class="card"><div class="empty">${status === 'open' ? '没有未完成的事项 🎉<br>运行每日总结后，AI 提取的待办和待跟踪事项会出现在这里' : '无'}</div></div>`;
+  list.innerHTML = html || `<div class="card"><div class="empty">${status === 'due' ? '没有逾期或今天到期的事项 🎉' : status === 'open' ? '没有未完成的事项 🎉<br>运行每日总结后，AI 提取的待办和待跟踪事项会出现在这里' : '无'}</div></div>`;
   list.onclick = async e => {
     const src = e.target.closest('.src');
     if (src) return go(`#/chat/${encodeURIComponent(src.dataset.cid)}`);
@@ -1391,6 +1414,8 @@ async function updateTodoBadge() {
     const b = $('#todoBadge');
     b.hidden = !d.todos.length;
     b.textContent = d.todos.length > 99 ? '99+' : d.todos.length;
+    const c = d.due_counts || {};
+    b.title = [c.overdue ? `${c.overdue} 项已逾期` : '', c.today ? `${c.today} 项今天到期` : ''].filter(Boolean).join('，') || `${d.todos.length} 项未完成`;
   } catch (_) {}
 }
 
@@ -1697,6 +1722,76 @@ function updateInfoText() {
   return '';
 }
 
+// ---------------------------------------------------------- notifications
+// The desktop app shows notifications natively; in a browser the page shows
+// them itself with the Notification API.
+const splitList = v => v.split(/[,，、;；\n]+/).map(x => x.trim()).filter(Boolean);
+function notifySettingsCard(n, native) {
+  const sw = (id, on, label) => `<label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><i></i><span>${label}</span></label>`;
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  const browserRow = native ? '' : `<div class="set-hint" id="ntBrowser">${perm === 'granted' ? '浏览器通知已允许：保持本页打开即可收到提醒。'
+    : perm === 'unsupported' ? '当前浏览器不支持通知。' : `在浏览器中使用时，需要允许本页发送通知，并保持本页打开。
+      <button class="btn btn-sm" id="ntAllow">${icon('bell')}允许浏览器通知</button>`}</div>`;
+  return `<section class="card" style="margin-top:16px"><div class="card-head"><h3>提醒</h3><div class="grow"></div>
+      <button class="btn btn-sm" id="ntTest">${icon('bell')}发送测试通知</button></div>
+    <div class="card-body notify-set">
+      <div class="set-label">${sw('ntEnabled', n.enabled, '<b>新消息提醒</b>')}</div>
+      <div class="notify-rules" id="ntRules">
+        ${sw('ntAtMe', n.at_me, '@我的消息')}
+        ${sw('ntDirect', n.direct, '单聊消息（不含机器人和工作通知）')}
+        ${sw('ntAtAll', n.at_all, '@所有人的消息')}
+        <label class="notify-field"><span>特别关注的人</span><input class="input" id="ntPeople" placeholder="姓名，多个用逗号分隔；他们在任何群里发言都会提醒" value="${esc((n.people || []).join('，'))}"></label>
+        <label class="notify-field"><span>关键词</span><input class="input" id="ntKeywords" placeholder="例如：上线，故障，紧急" value="${esc((n.keywords || []).join('，'))}"></label>
+      </div>
+      <div class="set-hint">开启后每分钟检查一次钉钉有没有新消息（只看文件有没有变化，几乎不占资源），有新消息才同步。
+        已经在钉钉里看过的会话不会再提醒；超过 30 分钟的消息不提醒。点击通知会打开对应的会话。</div>
+      <div class="set-label" style="margin-top:14px">${sw('ntTodo', n.todo, '<b>待办到期提醒</b>')}
+        <span class="notify-time">每天 <input class="input" type="time" id="ntTodoTime" value="${esc(n.todo_time || '09:30')}"> 提醒已逾期和今天到期的待办</span></div>
+      ${browserRow}
+    </div></section>`;
+}
+function bindNotifySettings() {
+  const read = () => ({
+    enabled: $('#ntEnabled').checked, at_me: $('#ntAtMe').checked, direct: $('#ntDirect').checked, at_all: $('#ntAtAll').checked,
+    people: splitList($('#ntPeople').value), keywords: splitList($('#ntKeywords').value),
+    todo: $('#ntTodo').checked, todo_time: $('#ntTodoTime').value || '09:30',
+  });
+  const sync = () => $('#ntRules').classList.toggle('off', !$('#ntEnabled').checked);
+  const save = async () => {
+    sync();
+    try { await api('/api/settings', { method: 'PUT', json: { notify: read() } }); toast('提醒设置已保存'); }
+    catch (e) { toast(e.message, 3500); }
+  };
+  sync();
+  $$('#ntEnabled, #ntAtMe, #ntDirect, #ntAtAll, #ntTodo, #ntTodoTime, #ntPeople, #ntKeywords').forEach(el => el.addEventListener('change', save));
+  $('#ntTest').onclick = async () => {
+    try {
+      const d = await api('/api/notify/test', { method: 'POST' });
+      if (d.native) toast('已发送测试通知；没看到的话，请在系统设置的「通知」中允许「钉钉助手」', 4000);
+      else if (!showBrowserNotification(d.notification)) toast('请先允许浏览器通知');
+    } catch (e) { toast(e.message); }
+  };
+  const allow = $('#ntAllow');
+  if (allow) allow.onclick = async () => { await Notification.requestPermission(); render(); };
+}
+function showBrowserNotification(x) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+  const n = new Notification(x.title, { body: x.body, tag: 'dingtalk-agent-' + x.id });
+  n.onclick = () => { window.focus(); if (x.route) go(x.route); n.close(); };
+  return true;
+}
+// pollNotifications shows notifications the server did not show natively.
+// The first poll only records where to start.
+let notifyAfter = null;
+async function pollNotifications() {
+  try {
+    const d = await api(`/api/notify/recent?after=${notifyAfter ?? 0}`);
+    if (notifyAfter === null || d.last_id < notifyAfter) { notifyAfter = d.last_id; return; } // first poll, or the server restarted
+    notifyAfter = d.last_id;
+    if (!d.native) d.items.filter(x => x.kind !== 'test').forEach(showBrowserNotification);
+  } catch (_) {}
+}
+
 async function viewSettings(r, alive) {
   const [st, ai] = await Promise.all([api('/api/settings'), api('/api/ai/settings'), loadUpdate()]);
   if (!alive()) return;
@@ -1709,6 +1804,8 @@ async function viewSettings(r, alive) {
     <div class="page-head"><h1>设置</h1></div>
 
     ${aiSettingsCard(ai.settings, ai.status)}
+
+    ${notifySettingsCard(st.notify || {}, st.notify_native)}
 
     <section class="card" style="margin-top:16px"><div class="card-head"><h3>自动同步</h3><div class="grow"></div>
       <button class="btn btn-primary btn-sm" id="setSyncNow">${icon('sync')}立即同步</button></div>
@@ -1764,6 +1861,7 @@ async function viewSettings(r, alive) {
   $('#customMin').onchange = e => { const v = Math.round(+e.target.value); if (v >= 1 && v <= 1440) save(v); else toast('请输入 1–1440 之间的分钟数'); };
   $('#setSyncNow').onclick = syncNow;
   bindAISettings();
+  bindNotifySettings();
   $('#updCheck').onclick = async () => {
     const b = $('#updCheck'); b.disabled = true; $('#updInfo').textContent = '正在检查…';
     const st = await loadUpdate(true);
@@ -2002,6 +2100,7 @@ async function boot() {
   refreshSyncStatus(); updateTodoBadge();
   setInterval(refreshSyncStatus, 30000);
   setInterval(updateTodoBadge, 120000);
+  pollNotifications(); setInterval(pollNotifications, 30000);
   setTimeout(maybeShowUpdate, 3000);
   setInterval(maybeShowUpdate, 30 * 60 * 1000);
 }

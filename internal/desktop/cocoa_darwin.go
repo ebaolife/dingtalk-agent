@@ -382,6 +382,16 @@ static void dt_navigate(const char *url) {
 	});
 }
 
+// dt_eval shows the window and runs js in the page (used to open a route).
+static void dt_eval(const char *js) {
+	NSString *s = [NSString stringWithUTF8String:js];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gApp) return;
+		[gApp showWindow:nil];
+		[gApp.webView evaluateJavaScript:s completionHandler:nil];
+	});
+}
+
 static void dt_show(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (gApp) [gApp showWindow:nil];
@@ -437,6 +447,13 @@ func cocoaNavigate(url string) {
 	c := C.CString(url)
 	defer C.free(unsafe.Pointer(c))
 	C.dt_navigate(c) // copies the string before returning
+}
+
+// cocoaShowAndRun shows the window and runs js in the page.
+func cocoaShowAndRun(js string) {
+	c := C.CString(js)
+	defer C.free(unsafe.Pointer(c))
+	C.dt_eval(c) // copies the string before returning
 }
 
 func cocoaShow()            { C.dt_show() }

@@ -266,6 +266,27 @@ func (s *Syncer) EnsureFresh(maxAge time.Duration) error {
 	return err
 }
 
+// SyncIfChanged syncs when DingTalk's encrypted files differ from the ones
+// the current snapshot was built from. It only stats files, so it is cheap
+// enough to call every minute; it reports whether a sync ran.
+func (s *Syncer) SyncIfChanged() (bool, error) {
+	dir, uid := s.cfg.DingTalkDir(), s.cfg.UID()
+	if dir == "" || uid == "" {
+		return false, nil
+	}
+	fp := decrypt.SourceFingerprint(dir, uid)
+	if st := s.State(); st.IsSyncing || fp == "" || fp == st.SourceFingerprint {
+		return false, nil
+	}
+	if _, err := s.SyncNow(); err != nil {
+		if errors.Is(err, ErrBusy) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // Schedule runs syncs every cfg.Interval() until ctx is done. The first run
 // happens immediately when the snapshot is missing or stale. SetInterval
 // re-arms the timer without a restart.
