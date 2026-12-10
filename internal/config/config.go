@@ -30,6 +30,7 @@ type Config struct {
 
 	ai              AIConfig
 	dingTalkDir     string // ...\DingTalk\<hash>_v3 or <uid>_v2
+	dirFromUser     bool   // dingTalkDir came from -dingtalk-dir / DINGTALK_DATA_DIR: never second-guess it
 	uid             string // real numeric DingTalk UID
 	intervalChanged bool   // SyncInterval was changed at runtime → persist it
 	aiChanged       bool   // AI settings were changed at runtime → persist them
@@ -327,14 +328,14 @@ func Load(o Overrides) (*Config, error) {
 		c.uid = v
 	}
 	if v := strings.TrimSpace(os.Getenv("DINGTALK_DATA_DIR")); v != "" {
-		c.dingTalkDir = v
+		c.dingTalkDir, c.dirFromUser = v, true
 	}
 
 	if o.UID != "" {
 		c.uid = o.UID
 	}
 	if o.DingTalkDir != "" {
-		c.dingTalkDir = o.DingTalkDir
+		c.dingTalkDir, c.dirFromUser = o.DingTalkDir, true
 	}
 	if o.Host != "" {
 		c.Host = o.Host
@@ -434,7 +435,7 @@ func SearchBases() []string {
 // most recently modified first.
 func DiscoverAccounts() []Account {
 	var out []Account
-	for _, base := range SearchBases() {
+	for _, base := range accountBases() {
 		entries, err := os.ReadDir(base)
 		if err != nil {
 			continue
@@ -445,20 +446,30 @@ func DiscoverAccounts() []Account {
 				continue
 			}
 			dir := filepath.Join(base, e.Name())
-			db := filepath.Join(dir, "DBFiles", "dingtalk.db")
-			st, err := os.Stat(db)
-			if err != nil {
+			mod := dbModTime(dir)
+			if mod.IsZero() {
 				continue
-			}
-			mod := st.ModTime()
-			if w, err := os.Stat(db + "-wal"); err == nil && w.ModTime().After(mod) {
-				mod = w.ModTime()
 			}
 			out = append(out, Account{Dir: dir, DirName: e.Name(), Version: ver, Modified: mod})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Modified.After(out[j].Modified) })
 	return out
+}
+
+// dbModTime is when the account's database (or its WAL) was last written,
+// zero when dir holds no database.
+func dbModTime(dir string) time.Time {
+	db := filepath.Join(dir, "DBFiles", "dingtalk.db")
+	st, err := os.Stat(db)
+	if err != nil {
+		return time.Time{}
+	}
+	mod := st.ModTime()
+	if w, err := os.Stat(db + "-wal"); err == nil && w.ModTime().After(mod) {
+		mod = w.ModTime()
+	}
+	return mod
 }
 
 // searchDenied reports whether a DingTalk data folder exists but may not be
@@ -487,7 +498,7 @@ func AccountVersion(dirName string) string {
 // findUID returns the UID that decrypts dir: the V2 directory name, then
 // candidates from the client logs. It returns "" when none works.
 func findUID(dir string, check KeyChecker) string {
-	cands := UIDCandidates(filepath.Dir(dir))
+	cands := uidCandidatesFor(dir)
 	if id := dirUID(dir); id != "" {
 		cands = append([]string{id}, cands...) // V2 dirs are named after the UID
 	}
@@ -614,6 +625,15 @@ func checkReadable(dir string) error {
 
 func (c *Config) ResolveAccount(check KeyChecker) error {
 	dir := c.DingTalkDir()
+	if dir != "" && !c.dirFromUser {
+		// A remembered directory goes stale when DingTalk moves its data.
+		if moved := movedAccount(dir); moved != "" {
+			slog.Info("DingTalk data was moved, following it", "from", dir, "to", moved)
+			dir = moved
+		} else if dbModTime(dir).IsZero() {
+			dir = ""
+		}
+	}
 	if dir == "" {
 		accts := DiscoverAccounts()
 		if len(accts) == 0 && searchDenied() {
@@ -648,7 +668,7 @@ func (c *Config) ResolveAccount(check KeyChecker) error {
 		slog.Info("resolved real DingTalk UID from client logs", "uid", cand)
 		return c.SetAccount(dir, cand)
 	}
-	cands := UIDCandidates(filepath.Dir(dir))
+	cands := uidCandidatesFor(dir)
 	return fmt.Errorf("cannot determine the real DingTalk UID for %s (tried %d candidates from logs); "+
 		"set it with -uid <number> or \"uid\" in data/config.json", dir, len(cands))
 }
